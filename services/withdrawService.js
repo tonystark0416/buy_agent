@@ -135,6 +135,20 @@ async function refreshWithdraw(withdrawId) {
 
     const { batchStatus, detailStatus } = await wxTransfer.queryBatch(row.wx_bill_no);
 
+    // 人工转账单（source=admin）：资金不经过返利账户，终态只改单据状态（v1.25）
+    if (row.source === 'admin') {
+        if (detailStatus === 'SUCCESS' || batchStatus === 'FINISHED') {
+            await rebateModel.updateWithdrawStatus(row.id, { status: 1, finishTime: new Date() });
+            return { changed: true, status: 1, message: '人工转账成功（资金从商户号出账，不涉及返利余额）' };
+        }
+        if (detailStatus === 'FAIL' || detailStatus === 'CLOSED' || batchStatus === 'CLOSED') {
+            const reason = (detailStatus || batchStatus) + '（人工转账失败，含用户未确认过期）';
+            await rebateModel.updateWithdrawStatus(row.id, { status: 2, failReason: reason, finishTime: new Date() });
+            return { changed: true, status: 2, message: reason };
+        }
+        return { changed: false, status: 0, message: `处理中：${detailStatus || batchStatus}（待用户微信确认收款）` };
+    }
+
     if (detailStatus === 'SUCCESS' || batchStatus === 'FINISHED') {
         // 成功：核销 frozen（balance 不动，冻结时已扣）
         const after = await rebateModel.applyFrozenDelta(row.uid, 0, -row.amount);
@@ -218,12 +232,14 @@ async function retryWithdraw(withdrawId, operator = 'admin') {
         throw err;
     }
 
-    // 重新冻结（余额可能已被新提现占用，SQL 内防超扣）
-    const after = await rebateModel.applyFrozenDelta(row.uid, -row.amount, row.amount);
-    if (!after) {
-        const err = new Error('该用户可提现余额不足，无法重新发起');
-        err.status = 400;
-        throw err;
+    // 人工转账单不经过返利账户，重试无资金动作（v1.25）；用户提现单重新冻结（SQL 内防超扣）
+    if (row.source !== 'admin') {
+        const after = await rebateModel.applyFrozenDelta(row.uid, -row.amount, row.amount);
+        if (!after) {
+            const err = new Error('该用户可提现余额不足，无法重新发起');
+            err.status = 400;
+            throw err;
+        }
     }
 
     const wxBillNo = genBillNo(row.uid);
@@ -235,26 +251,29 @@ async function retryWithdraw(withdrawId, operator = 'admin') {
         throw err;
     }
 
+    const isAdmin = row.source === 'admin';
     try {
         await wxTransfer.initiateTransfer({
             outBatchNo: wxBillNo,
             outDetailNo: `D${wxBillNo}`,
             openid,
             amountFen: row.amount,
-            remark: '值物APP返利提现(人工重试)',
+            remark: isAdmin ? '值物APP人工转账' : '值物APP返利提现(人工重试)',
         });
-        await rebateModel.updateWithdrawRemark(row.id, `人工重试打款（${operator}）→ 批次 ${wxBillNo}`);
-        return { id: row.id, status: 0, billNo: wxBillNo, message: '已重新发起，等微信批次终态（可用「刷新状态」回查）' };
+        await rebateModel.updateWithdrawRemark(row.id, `人工重试打款（${operator}）→ 单号 ${wxBillNo}`);
+        return { id: row.id, status: 0, billNo: wxBillNo, message: isAdmin ? '已重新发起，等用户微信确认收款' : '已重新发起，等微信批次终态（可用「刷新状态」回查）' };
     } catch (err) {
-        await rebateModel.applyFrozenDelta(row.uid, row.amount, -row.amount);
-        await rebateModel.createFlow({
-            uid: row.uid,
-            orderSn: null,
-            type: 5,
-            amount: row.amount,
-            balanceAfter: null,
-            remark: `提现退回（人工重试发起失败：${String(err.message).slice(0, 80)}）`,
-        });
+        if (!isAdmin) {
+            await rebateModel.applyFrozenDelta(row.uid, row.amount, -row.amount);
+            await rebateModel.createFlow({
+                uid: row.uid,
+                orderSn: null,
+                type: 5,
+                amount: row.amount,
+                balanceAfter: null,
+                remark: `提现退回（人工重试发起失败：${String(err.message).slice(0, 80)}）`,
+            });
+        }
         await rebateModel.updateWithdrawStatus(row.id, { status: 2, failReason: String(err.message).slice(0, 200), finishTime: new Date() });
         const wrapped = new Error(`重新打款失败：${err.message}`);
         wrapped.status = 502;
@@ -277,6 +296,14 @@ async function manualSettle(withdrawId, operator = 'admin', remark = '') {
         const err = new Error('该单已是「已到账」状态，无需核销');
         err.status = 400;
         throw err;
+    }
+
+    // 人工转账单：资金不经过返利账户，只改单据状态（v1.25）
+    if (row.source === 'admin') {
+        await rebateModel.updateWithdrawStatus(row.id, { status: 1, finishTime: new Date() });
+        const note = ('人工核销到账（' + operator + '）' + (remark ? '：' + remark : '')).slice(0, 200);
+        await rebateModel.updateWithdrawRemark(row.id, note);
+        return { id: row.id, status: 1, message: '已人工核销到账（人工转账不涉及返利余额）' };
     }
 
     let after;
@@ -316,6 +343,14 @@ async function manualRefund(withdrawId, operator = 'admin', remark = '') {
         const err = new Error('仅「处理中」单可人工退回（失败单余额已自动回滚）');
         err.status = 400;
         throw err;
+    }
+
+    // 人工转账单：无资金动作，只改单据状态（v1.25）
+    if (row.source === 'admin') {
+        await rebateModel.updateWithdrawStatus(row.id, { status: 2, failReason: '人工退回', finishTime: new Date() });
+        const note = ('人工退回（' + operator + '）' + (remark ? '：' + remark : '')).slice(0, 200);
+        await rebateModel.updateWithdrawRemark(row.id, note);
+        return { id: row.id, status: 2, message: '已人工退回（人工转账不涉及返利余额；未确认资金已留在商户号）' };
     }
 
     const after = await rebateModel.applyFrozenDelta(row.uid, row.amount, -row.amount);
@@ -374,22 +409,10 @@ async function adminInitiateWithdraw({ uid, amountFen, operator = 'admin', remar
         throw err;
     }
 
-    const after = await rebateModel.applyFrozenDelta(Number(uid), -amount, amount);
-    if (!after) {
-        const err = new Error('该用户可提现余额不足（先确认其返利余额）');
-        err.status = 400;
-        throw err;
-    }
-
+    // 人工客服转账：商户号直接出款，不校验/不扣减用户返利余额（v1.25 资金解耦）
+    // 单据仅作审计记录；新版 API 下用户需在微信服务通知确认收款，24h 不确认自动退回
     const wxBillNo = genBillNo(uid);
-    let withdraw;
-    try {
-        // source='admin'：后台人工转账，与用户申请区分（v1.24）
-        withdraw = await rebateModel.createWithdraw({ uid: Number(uid), amount, openid, wxBillNo, source: 'admin' });
-    } catch (err) {
-        await rebateModel.applyFrozenDelta(Number(uid), amount, -amount);
-        throw err;
-    }
+    const withdraw = await rebateModel.createWithdraw({ uid: Number(uid), amount, openid, wxBillNo, source: 'admin' });
 
     try {
         await wxTransfer.initiateTransfer({
@@ -397,21 +420,19 @@ async function adminInitiateWithdraw({ uid, amountFen, operator = 'admin', remar
             outDetailNo: `D${wxBillNo}`,
             openid,
             amountFen: amount,
-            remark: '值物APP返利提现',
+            remark: '值物APP人工转账',
         });
-        const note = (`后台发起转账（${operator}）${remark ? '：' + remark : ''}`).slice(0, 200);
+        const note = (`后台人工转账（${operator}）${remark ? '：' + remark : ''}`).slice(0, 200);
         await rebateModel.updateWithdrawRemark(withdraw.id, note);
-        return { id: withdraw.id, status: 0, billNo: wxBillNo, message: '已发起转账，等微信批次终态（用「刷新状态」回查）' };
+        return {
+            id: withdraw.id,
+            status: 0,
+            billNo: wxBillNo,
+            message: config.wxpay.transferMode === 'legacy'
+                ? '已发起转账，等微信批次终态（用「刷新状态」回查）'
+                : '已发起转账，等用户在微信里确认收款（24h 不确认自动退回），用「刷新状态」回查'
+        };
     } catch (err) {
-        await rebateModel.applyFrozenDelta(Number(uid), amount, -amount);
-        await rebateModel.createFlow({
-            uid: Number(uid),
-            orderSn: null,
-            type: 5,
-            amount,
-            balanceAfter: null,
-            remark: `提现退回（后台发起转账失败：${String(err.message).slice(0, 80)}）`,
-        });
         await rebateModel.updateWithdrawStatus(withdraw.id, { status: 2, failReason: String(err.message).slice(0, 200), finishTime: new Date() });
         const wrapped = new Error(`发起转账失败：${err.message}`);
         wrapped.status = 502;

@@ -126,10 +126,34 @@ function decryptResource(resource) {
  * @param {string} [p.remark]     - 转账备注（用户可见）
  * @returns {Promise<{batchId?:string, raw:object}>} 接受理即视为已受理（状态以查询为准）
  */
-async function initiateTransfer({ outBatchNo, outDetailNo, openid, amountFen, remark = '返利提现' }) {
+async function initiateTransfer(p) {
     if (!enabled()) throw new Error('微信打款通道未开通（未配置 WXPAY_MCHID）');
-    if (!openid) throw new Error('收款用户未绑定微信 openid');
+    // 按 mode 分发：new=新版商家转账（transfer-bills）/ legacy=旧版转账到零钱（batches）
+    return config.wxpay.transferMode === 'legacy' ? initiateLegacy(p) : initiateNew(p);
+}
 
+/**
+ * 新版「商家转账」发起（/v3/fund-app/mch-transfer/transfer-bills，用户确认收款模式）
+ * 受理成功返回 state=WAIT_USER_CONFIRM，用户在微信服务通知里确认收款，24h 不确认自动退回
+ */
+async function initiateNew({ outBatchNo, openid, amountFen, remark = '返利提现' }) {
+    const body = {
+        appid: config.wxpay.appid,
+        out_bill_no: outBatchNo,
+        openid,
+        transfer_scene_id: config.wxpay.sceneId,
+        transfer_amount: amountFen,
+        transfer_remark: remark,
+        transfer_scene_report_infos: [
+            { info_type: config.wxpay.sceneInfoType, info_content: config.wxpay.sceneInfoContent },
+        ],
+    };
+    const raw = await request('POST', '/v3/fund-app/mch-transfer/transfer-bills', body);
+    return { billNo: raw && raw.transfer_bill_no, state: raw && raw.state, raw };
+}
+
+/** 旧版商家转账到零钱发起（/v3/transfer/batches，仅 2025-01-15 前老权限商户可用） */
+async function initiateLegacy({ outBatchNo, outDetailNo, openid, amountFen, remark = '返利提现' }) {
     const body = {
         appid: config.wxpay.appid,
         out_batch_no: outBatchNo,
@@ -152,13 +176,31 @@ async function initiateTransfer({ outBatchNo, outDetailNo, openid, amountFen, re
 }
 
 /**
- * 查询批次状态（含明细）
+ * 查询转账状态（按 mode 分发；返回结构统一兼容上层 refreshWithdraw 判断）
  * @returns {Promise<{batchStatus:string, detailStatus:string, raw:object}>}
- *   batchStatus: ACCEPTED/PROCESSING/FINISHED/CLOSED
- *   detailStatus: INIT/PENDING_USER_CONFIRM/TRANSFER_ACCOUNTING/TRANSFER_PROCESSING/SUCCESS/FAIL/CLOSED
+ *   new 版映射：detailStatus=单据 state（WAIT_USER_CONFIRM/SUCCESS/FAIL/CANCELLED/…），batchStatus=null
+ *   legacy 版：batchStatus: ACCEPTED/PROCESSING/FINISHED/CLOSED
+ *             detailStatus: INIT/…/SUCCESS/FAIL/CLOSED
  */
-async function queryBatch(outBatchNo) {
+async function queryBatch(outBillNo) {
     if (!enabled()) throw new Error('微信打款通道未开通（未配置 WXPAY_MCHID）');
+    return config.wxpay.transferMode === 'legacy' ? queryLegacy(outBillNo) : queryNew(outBillNo);
+}
+
+/** 新版查单：GET /v3/fund-app/mch-transfer/transfer-bills/out-bill-no/{no} */
+async function queryNew(outBillNo) {
+    const raw = await request(
+        'GET',
+        '/v3/fund-app/mch-transfer/transfer-bills/out-bill-no/' + encodeURIComponent(outBillNo)
+    );
+    const state = raw && raw.state;
+    // 映射到上层判断约定：终态成功=SUCCESS；终态失败=FAIL/CLOSED；其余视为处理中
+    const detailStatus = state === 'CANCELLED' ? 'FAIL' : state;
+    return { batchStatus: null, detailStatus, raw };
+}
+
+/** 旧版查批次 */
+async function queryLegacy(outBatchNo) {
     const urlPath =
         `/v3/transfer/batches/out-batch-no/${encodeURIComponent(outBatchNo)}` +
         `?need_query_detail=true&detail_status=ALL`;

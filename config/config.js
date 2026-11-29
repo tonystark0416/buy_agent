@@ -35,7 +35,14 @@ const config = {
         serialNo: process.env.WXPAY_SERIAL_NO || '',     // 商户 API 证书序列号
         apiv3Key: process.env.WXPAY_APIV3_KEY || '',     // APIv3 密钥（32 位，响应解密用）
         privateKeyPath: process.env.WXPAY_PRIVATE_KEY_PATH || '', // apiclient_key.pem 路径
-        batchName: process.env.WXPAY_BATCH_NAME || '值物APP返利提现',   // 转账批次名
+        batchName: process.env.WXPAY_BATCH_NAME || '值物APP返利提现',   // 转账批次名（旧版 API 用）
+        // 新版「商家转账」API（2025-01-15 后开通的商户号只能用新版，接口 /v3/fund-app/mch-transfer/transfer-bills）
+        // new=新版（默认，用户确认收款模式：发起后用户在微信服务通知里确认，24h 不确认自动退回）
+        // legacy=旧版商家转账到零钱（/v3/transfer/batches，免确认，仅老权限商户可用）
+        transferMode: process.env.WXPAY_TRANSFER_MODE || 'new',
+        sceneId: process.env.WXPAY_SCENE_ID || '1000',                  // 转账场景 ID（商户平台「商家转账-产品设置」获取，1000=现金营销）
+        sceneInfoType: process.env.WXPAY_SCENE_INFO_TYPE || '活动名称',   // 场景报备信息类型（按场景字段说明）
+        sceneInfoContent: process.env.WXPAY_SCENE_INFO_CONTENT || '值物APP用户奖励', // 场景报备信息内容
         enabled: !!process.env.WXPAY_MCHID,              // 未配置时提现接口返回「打款通道未开通」
     },
     vip_cps_key: {

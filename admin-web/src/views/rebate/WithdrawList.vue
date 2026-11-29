@@ -85,7 +85,7 @@
       type="warning"
       :closable="false"
       show-icon
-      title="将从用户返利余额中扣减并直接调用微信商家转账，请确认金额与用户无误"
+      title="资金直接从微信商户号出账（人工客服转账），不扣减用户返利余额；新版通道下用户需在微信里确认收款，24h 未确认自动退回"
       style="margin-bottom: 16px;"
     />
     <el-form label-width="80px">
@@ -171,25 +171,34 @@ async function manualAction(row, { title, tip, confirmText, action, needRemark =
 }
 
 function onRetry(row) {
+  const isAdmin = row.source === 'admin'
   manualAction(row, {
     title: '重新打款',
-    tip: `将向用户 ${row.phone || row.uid} 重新发起 ￥${(row.amount / 100).toFixed(2)} 微信转账（会重新冻结其余额）`,
+    tip: isAdmin
+      ? `将向用户 ${row.phone || row.uid} 重新发起 ￥${(row.amount / 100).toFixed(2)} 人工转账（资金从商户号出账，不涉及返利余额）`
+      : `将向用户 ${row.phone || row.uid} 重新发起 ￥${(row.amount / 100).toFixed(2)} 微信转账（会重新冻结其余额）`,
     action: (id, remark) => retryWithdraw(id, { remark }),
   })
 }
 
 function onSettle(row) {
+  const isAdmin = row.source === 'admin'
   manualAction(row, {
     title: '人工核销到账',
-    tip: `请确认已在微信商户平台向用户 ${row.phone || row.uid} 打款 ￥${(row.amount / 100).toFixed(2)}；核销后单据标记为已到账，资金扣减不可逆`,
+    tip: isAdmin
+      ? `确认用户已收到 ￥${(row.amount / 100).toFixed(2)} 人工转账？核销后单据标记为已到账（不涉及返利余额）`
+      : `请确认已在微信商户平台向用户 ${row.phone || row.uid} 打款 ￥${(row.amount / 100).toFixed(2)}；核销后单据标记为已到账，资金扣减不可逆`,
     action: (id, remark) => settleWithdraw(id, { remark }),
   })
 }
 
 function onRefund(row) {
+  const isAdmin = row.source === 'admin'
   manualAction(row, {
     title: '人工退回',
-    tip: `将把 ￥${(row.amount / 100).toFixed(2)} 冻结金额退回用户 ${row.phone || row.uid} 余额`,
+    tip: isAdmin
+      ? `确认退回该 ￥${(row.amount / 100).toFixed(2)} 人工转账单？（不涉及返利余额，未确认资金仍在商户号）`
+      : `将把 ￥${(row.amount / 100).toFixed(2)} 冻结金额退回用户 ${row.phone || row.uid} 余额`,
     action: (id, remark) => refundWithdraw(id, { remark }),
   })
 }
