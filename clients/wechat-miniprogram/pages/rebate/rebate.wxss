@@ -154,3 +154,34 @@
   font-size: 26rpx;
   color: var(--ios-label3);
 }
+
+/* ===== 自定义导航栏（navigationStyle=custom） ===== */
+.custom-nav {
+  display: flex;
+  align-items: center;
+  position: relative;
+  padding: 0 24rpx;
+  box-sizing: content-box;
+}
+.custom-nav__back {
+  width: 64rpx;
+  height: 64rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: -12rpx;
+}
+.custom-nav__arrow {
+  font-size: 48rpx;
+  line-height: 1;
+  color: #1C1C1E;
+  font-weight: 300;
+}
+.custom-nav__title {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 32rpx;
+  font-weight: 600;
+  color: #1C1C1E;
+}

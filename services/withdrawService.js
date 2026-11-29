@@ -187,9 +187,162 @@ async function adminListWithdraws(query = {}) {
     return { list, page, pageSize, total, totalPages: Math.ceil(total / pageSize) };
 }
 
+// ==================== 人工打款（v1.22，后台投诉兜底/线上测试） ====================
+
+/**
+ * 重新打款（针对失败单 status=2）：重新冻结 → 复用单据换新批次号 → 重新调微信
+ * 受理失败：自动回滚 + 流水 type=5 + 单据标失败（与首申失败同路径）
+ */
+async function retryWithdraw(withdrawId, operator = 'admin') {
+    const row = await rebateModel.findWithdrawById(withdrawId);
+    if (!row) {
+        const err = new Error('提现单不存在');
+        err.status = 404;
+        throw err;
+    }
+    if (row.status !== 2) {
+        const err = new Error('仅「已退回（失败）」单可重新打款');
+        err.status = 400;
+        throw err;
+    }
+    if (!wxTransfer.enabled()) {
+        const err = new Error('微信打款通道未开通（未配置 WXPAY_MCHID）');
+        err.status = 503;
+        throw err;
+    }
+    const openid = row.openid || await userAuthModel.getOpenidByUser(row.uid, 'wx_mini');
+    if (!openid) {
+        const err = new Error('该用户未绑定微信 openid，无法打款');
+        err.status = 400;
+        throw err;
+    }
+
+    // 重新冻结（余额可能已被新提现占用，SQL 内防超扣）
+    const after = await rebateModel.applyFrozenDelta(row.uid, -row.amount, row.amount);
+    if (!after) {
+        const err = new Error('该用户可提现余额不足，无法重新发起');
+        err.status = 400;
+        throw err;
+    }
+
+    const wxBillNo = genBillNo(row.uid);
+    const reset = await rebateModel.resetWithdrawForRetry(row.id, wxBillNo);
+    if (!reset) {
+        await rebateModel.applyFrozenDelta(row.uid, row.amount, -row.amount);
+        const err = new Error('单据状态已变化，请刷新后重试');
+        err.status = 409;
+        throw err;
+    }
+
+    try {
+        await wxTransfer.initiateTransfer({
+            outBatchNo: wxBillNo,
+            outDetailNo: `D${wxBillNo}`,
+            openid,
+            amountFen: row.amount,
+            remark: '值物APP返利提现(人工重试)',
+        });
+        await rebateModel.updateWithdrawRemark(row.id, `人工重试打款（${operator}）→ 批次 ${wxBillNo}`);
+        return { id: row.id, status: 0, billNo: wxBillNo, message: '已重新发起，等微信批次终态（可用「刷新状态」回查）' };
+    } catch (err) {
+        await rebateModel.applyFrozenDelta(row.uid, row.amount, -row.amount);
+        await rebateModel.createFlow({
+            uid: row.uid,
+            orderSn: null,
+            type: 5,
+            amount: row.amount,
+            balanceAfter: null,
+            remark: `提现退回（人工重试发起失败：${String(err.message).slice(0, 80)}）`,
+        });
+        await rebateModel.updateWithdrawStatus(row.id, { status: 2, failReason: String(err.message).slice(0, 200), finishTime: new Date() });
+        const wrapped = new Error(`重新打款失败：${err.message}`);
+        wrapped.status = 502;
+        throw wrapped;
+    }
+}
+
+/**
+ * 人工核销到账（处理中卡单 / 投诉线下已在微信商户平台打款）
+ * 处理中：核销 frozen；失败单：冻结已回滚 → 直接扣 balance（线下确已打款）
+ */
+async function manualSettle(withdrawId, operator = 'admin', remark = '') {
+    const row = await rebateModel.findWithdrawById(withdrawId);
+    if (!row) {
+        const err = new Error('提现单不存在');
+        err.status = 404;
+        throw err;
+    }
+    if (row.status === 1) {
+        const err = new Error('该单已是「已到账」状态，无需核销');
+        err.status = 400;
+        throw err;
+    }
+
+    let after;
+    if (row.status === 0) {
+        after = await rebateModel.applyFrozenDelta(row.uid, 0, -row.amount); // 核销冻结
+        if (!after) {
+            const err = new Error('冻结金额异常（frozen 不足），请先人工退回再处理');
+            err.status = 409;
+            throw err;
+        }
+    } else {
+        after = await rebateModel.applyFrozenDelta(row.uid, -row.amount, 0); // 直接扣余额
+        if (!after) {
+            const err = new Error('该用户可提现余额不足，无法核销（请确认线下打款来源）');
+            err.status = 400;
+            throw err;
+        }
+    }
+
+    await rebateModel.updateWithdrawStatus(row.id, { status: 1, finishTime: new Date() });
+    const note = ('人工核销到账（' + operator + '）' + (remark ? '：' + remark : '')).slice(0, 200);
+    await rebateModel.updateWithdrawRemark(row.id, note);
+    return { id: row.id, status: 1, message: '已人工核销到账' };
+}
+
+/**
+ * 人工退回（处理中卡单）：冻结退回余额 + 流水 type=5 + 单据标失败
+ */
+async function manualRefund(withdrawId, operator = 'admin', remark = '') {
+    const row = await rebateModel.findWithdrawById(withdrawId);
+    if (!row) {
+        const err = new Error('提现单不存在');
+        err.status = 404;
+        throw err;
+    }
+    if (row.status !== 0) {
+        const err = new Error('仅「处理中」单可人工退回（失败单余额已自动回滚）');
+        err.status = 400;
+        throw err;
+    }
+
+    const after = await rebateModel.applyFrozenDelta(row.uid, row.amount, -row.amount);
+    if (!after) {
+        const err = new Error('冻结金额异常（frozen 不足），请线下核对后再操作');
+        err.status = 409;
+        throw err;
+    }
+    await rebateModel.createFlow({
+        uid: row.uid,
+        orderSn: null,
+        type: 5,
+        amount: row.amount,
+        balanceAfter: after.balance,
+        remark: ('提现退回（人工退回：' + (remark || operator).slice(0, 60) + '）'),
+    });
+    await rebateModel.updateWithdrawStatus(row.id, { status: 2, failReason: '人工退回', finishTime: new Date() });
+    const note = ('人工退回（' + operator + '）' + (remark ? '：' + remark : '')).slice(0, 200);
+    await rebateModel.updateWithdrawRemark(row.id, note);
+    return { id: row.id, status: 2, message: '已人工退回用户余额' };
+}
+
 module.exports = {
     applyWithdraw,
     refreshWithdraw,
     listWithdraws,
     adminListWithdraws,
+    retryWithdraw,
+    manualSettle,
+    manualRefund,
 };

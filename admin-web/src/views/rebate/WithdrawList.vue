@@ -33,18 +33,23 @@
       <el-table-column prop="openid" label="收款 openid" min-width="220" show-overflow-tooltip />
       <el-table-column prop="wx_bill_no" label="微信批次单号" min-width="200" show-overflow-tooltip />
       <el-table-column prop="fail_reason" label="失败原因" min-width="180" show-overflow-tooltip />
+      <el-table-column prop="remark" label="人工备注" min-width="180" show-overflow-tooltip />
       <el-table-column prop="create_time" label="申请时间" width="170" />
       <el-table-column prop="finish_time" label="完成时间" width="170" />
-      <el-table-column label="操作" width="120" fixed="right">
+      <el-table-column label="操作" width="200" fixed="right">
         <template #default="{ row }">
           <el-button
             v-if="row.status === 0"
             link
             type="primary"
-            :loading="refreshingId === row.id"
+            :loading="actingId === row.id"
             @click="onRefresh(row)"
           >刷新状态</el-button>
-          <span v-else>-</span>
+          <el-button v-if="row.status === 0" link type="success" @click="onSettle(row)">人工到账</el-button>
+          <el-button v-if="row.status === 0" link type="danger" @click="onRefund(row)">人工退回</el-button>
+          <el-button v-if="row.status === 2" link type="warning" @click="onRetry(row)">重新打款</el-button>
+          <el-button v-if="row.status === 2" link type="success" @click="onSettle(row)">人工到账</el-button>
+          <span v-if="row.status === 1">-</span>
         </template>
       </el-table-column>
       <template #empty>
@@ -66,8 +71,8 @@
 
 <script setup>
 import { reactive, ref } from 'vue'
-import { ElMessage } from 'element-plus'
-import { getWithdrawList, refreshWithdraw } from '../../api/rebate'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { getWithdrawList, refreshWithdraw, retryWithdraw, settleWithdraw, refundWithdraw } from '../../api/rebate'
 
 const STATUS_MAP = { 0: '处理中', 1: '已到账', 2: '已退回' }
 const statusText = (s) => STATUS_MAP[s] ?? String(s ?? '-')
@@ -77,8 +82,6 @@ const query = reactive({ page: 1, pageSize: 20, status: '', uid: '' })
 const list = ref([])
 const total = ref(0)
 const loading = ref(false)
-const refreshingId = ref(null)
-
 async function loadList(page) {
   loading.value = true
   try {
@@ -92,7 +95,7 @@ async function loadList(page) {
 }
 
 async function onRefresh(row) {
-  refreshingId.value = row.id
+  actingId.value = row.id
   try {
     const { data } = await refreshWithdraw(row.id)
     ElMessage.success(data.msg || '已刷新')
@@ -100,8 +103,57 @@ async function onRefresh(row) {
   } catch (err) {
     ElMessage.error(err.response?.data?.msg || '刷新失败')
   } finally {
-    refreshingId.value = null
+    actingId.value = null
   }
+}
+
+// ==================== 人工打款（v1.22） ====================
+const actingId = ref(null)
+
+/** 人工操作通用：确认弹窗（可填备注）→ 调接口 → 刷新 */
+async function manualAction(row, { title, tip, confirmText, action, needRemark = true }) {
+  try {
+    const { value } = await ElMessageBox.prompt(needRemark ? `确认${title}？${tip}\n可填写操作备注（会展示给用户核对）` : `确认${title}？${tip}`, title, {
+      confirmButtonText: confirmText || '确认',
+      cancelButtonText: '取消',
+      inputPlaceholder: '备注（选填）',
+      inputValue: '',
+    })
+    actingId.value = row.id
+    const { data } = await action(row.id, (value || '').trim())
+    ElMessage.success(data.msg || '操作成功')
+    loadList()
+  } catch (err) {
+    if (err === 'cancel' || err?.message === 'cancel') return
+    if (err?.response) ElMessage.error(err.response.data?.msg || '操作失败')
+    else if (err?.message && err !== 'cancel') console.log('已取消')
+  } finally {
+    actingId.value = null
+  }
+}
+
+function onRetry(row) {
+  manualAction(row, {
+    title: '重新打款',
+    tip: `将向用户 ${row.phone || row.uid} 重新发起 ￥${(row.amount / 100).toFixed(2)} 微信转账（会重新冻结其余额）`,
+    action: (id, remark) => retryWithdraw(id, { remark }),
+  })
+}
+
+function onSettle(row) {
+  manualAction(row, {
+    title: '人工核销到账',
+    tip: `请确认已在微信商户平台向用户 ${row.phone || row.uid} 打款 ￥${(row.amount / 100).toFixed(2)}；核销后单据标记为已到账，资金扣减不可逆`,
+    action: (id, remark) => settleWithdraw(id, { remark }),
+  })
+}
+
+function onRefund(row) {
+  manualAction(row, {
+    title: '人工退回',
+    tip: `将把 ￥${(row.amount / 100).toFixed(2)} 冻结金额退回用户 ${row.phone || row.uid} 余额`,
+    action: (id, remark) => refundWithdraw(id, { remark }),
+  })
 }
 
 loadList(1)

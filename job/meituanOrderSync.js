@@ -21,8 +21,9 @@ async function saveOrdersToDatabase(orders) {
     for (const order of orders) {
         const orderSn = order.orderId;
         const newStatus = order.status;
-        const goods_id = order.productViewSign.split(',')[0].trim();
-        const goods_name = order.productName.split(',')[0].trim();
+        // 兼容字段缺失订单（部分活动类型无 productViewSign/productName，直接 split 会抛错被吞单）
+        const goods_id = String(order.productViewSign || '').split(',')[0].trim() || null;
+        const goods_name = String(order.productName || '').split(',')[0].trim() || '美团订单';
         const goods_img_url = null
         //重新根据数据映射订单数据库字段
         const orderData = {
@@ -31,12 +32,12 @@ async function saveOrdersToDatabase(orders) {
             platform: 'meituan',                     // 平台固定
             order_amount: order.payPrice,
             commission: order.profit,
-            create_time: formatBeijing(new Date(order.payTime*1000)),
+            create_time: formatBeijing(new Date((Number(order.payTime) || Number(order.orderTime) || Math.floor(Date.now()/1000))*1000)),
             uid: order.sid,
             goods_id: goods_id,
             goods_name,
             goods_img_url,
-            update_time: formatBeijing(new Date(order.updateTime*1000))
+            update_time: formatBeijing(new Date((Number(order.updateTime) || Math.floor(Date.now()/1000))*1000))
         };
 
         try {
@@ -123,39 +124,52 @@ async function pullOrdersByDateRange(startDate, endDate, onProgress) {
  * @param {number} status         - 订单状态（可选，0-不合格，1-待定，2-已完结）
  * @returns {Promise<Array>}      - 订单列表
  */
+// 美团 query_order 的 platform 枚举：1=外卖（外卖红包 CPS 等）/ 2=到店
+// 2026-11-29 实测：原代码写死 platform=2，导致全部 platform=1 订单（截图「外卖红包」批次）同步为 0，
+// 改为双枚举各拉一遍后按 orderId 去重；不传 platform 实测只覆盖 platform=1，故显式循环最稳。
+const ORDER_PLATFORMS = [1, 2];
+
 async function fetchOrdersByTimeRange(startTimestamp, endTimestamp, { byUpdateTime = false } = {}) {
+    const allOrders = [];
 
-    let allOrders = []; //整体订单数组
-    let page = 1;
-    const pageSize = 20; // 建议调大以减少请求次数（唯品会最大一般支持100）
-    let hasMore = true;
+    for (const platform of ORDER_PLATFORMS) {
+        let page = 1;
+        let fetched = 0;
+        let hasMore = true;
 
-    while (hasMore) {
-        const requestParams = {
-            // 查询维度：1=下单时间（全量补拉）/ 2=更新时间（增量同步，可捕获老订单状态变化）
-            queryTimeType: byUpdateTime ? 2 : 1,
-            startTime: startTimestamp,
-            endTime: endTimestamp,
-            page: page,
-            platform:2
-        };
-        console.log(`[正在请求] 第 ${page} 页`);
+        while (hasMore) {
+            const requestParams = {
+                // 查询维度：1=下单时间（全量补拉）/ 2=更新时间（增量同步，可捕获老订单状态变化）
+                queryTimeType: byUpdateTime ? 2 : 1,
+                startTime: startTimestamp,
+                endTime: endTimestamp,
+                page: page,
+                platform: platform
+            };
+            console.log(`[正在请求] platform=${platform} 第 ${page} 页`);
 
-        const response = await getOrderInfo(requestParams);
-        const orders = response?.data?.dataList || [];
-        allOrders = allOrders.concat(orders);
+            const response = await getOrderInfo(requestParams);
+            const orders = response?.data?.dataList || [];
+            allOrders.push(...orders);
+            fetched += orders.length;
 
-        // 判断是否还有下一页
-        const totalCount = response?.data?.skuCount || 0;
-        hasMore = allOrders.length < totalCount;
-        page++;
-
-        // 防止死循环（最多拉取100页）
-        if (page > 100) break;
+            // skuCount 为总数；无数据时接口返回 null（按 0 处理），当前页空则立即停止防死循环
+            const totalCount = Number(response?.data?.skuCount) || 0;
+            hasMore = orders.length > 0 && fetched < totalCount;
+            page++;
+            if (page > 100) break;
+        }
     }
 
-    console.log(`[完成] 共拉取 ${allOrders.length} 笔订单`);
-    return allOrders;
+    // 跨 platform 去重（同一订单理论上只属一个枚举，防御性兜底）
+    const uniqueMap = new Map();
+    for (const order of allOrders) {
+        const key = order.orderId || order.orderSn || order.id;
+        if (key && !uniqueMap.has(key)) uniqueMap.set(key, order);
+    }
+    const unique = [...uniqueMap.values()];
+    console.log(`[完成] 共拉取 ${unique.length} 笔订单（platform=${ORDER_PLATFORMS.join(',')}）`);
+    return unique;
 }
 
 
@@ -195,7 +209,7 @@ async function syncRecent(hoursBack = 2) {
     return { fetched: unique.length, stats };
 }
 
-module.exports = { syncRecent, pullOrdersByDateRange };
+module.exports = { syncRecent, pullOrdersByDateRange, fetchOrdersByTimeRange };
 
 // ================= CLI 手动执行入口 =================
 // 用法: node job/meituanOrderSync.js [startDate] [endDate]（补拉历史，如 2026-09-01 2026-09-12）

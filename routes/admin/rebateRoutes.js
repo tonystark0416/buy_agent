@@ -4,6 +4,7 @@
 const express = require('express');
 const router = express.Router();
 const withdrawService = require('../../services/withdrawService');
+const { adminWriteAuth } = require('../../middleware/adminAuth');
 
 /** GET /api/admin/rebate/withdraws?status=&uid=&page= 提现单分页 */
 router.get('/withdraws', async (req, res) => {
@@ -25,5 +26,33 @@ router.post('/withdraws/:id/refresh', async (req, res) => {
         res.status(status).json({ code: status, msg: err.message, data: null });
     }
 });
+
+// ==================== 人工打款（v1.22，写权限） ====================
+
+/** 人工操作公共处理：操作人取自 admin token，remark 取 body */
+function manualHandler(action) {
+    return async (req, res) => {
+        try {
+            const operator = (req.admin && req.admin.username) || 'admin';
+            const remark = String((req.body && req.body.remark) || '').slice(0, 200);
+            const data = await action(Number(req.params.id), operator, remark);
+            res.json({ code: 200, msg: data.message || 'ok', data });
+        } catch (err) {
+            const status = err.status || 500;
+            res.status(status).json({ code: status, msg: err.message, data: null });
+        }
+    };
+}
+
+/** POST /:id/retry 重新打款（失败单） */
+router.post('/withdraws/:id/retry', adminWriteAuth, manualHandler(
+    (id, operator) => withdrawService.retryWithdraw(id, operator)
+));
+
+/** POST /:id/settle 人工核销到账（处理中卡单/线下已打款） */
+router.post('/withdraws/:id/settle', adminWriteAuth, manualHandler(withdrawService.manualSettle));
+
+/** POST /:id/refund 人工退回（处理中卡单） */
+router.post('/withdraws/:id/refund', adminWriteAuth, manualHandler(withdrawService.manualRefund));
 
 module.exports = router;

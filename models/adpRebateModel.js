@@ -215,6 +215,22 @@ async function todayWithdrawStats(uid) {
     return { count: rows[0] ? rows[0].cnt : 0, total: rows[0] ? rows[0].total : 0 };
 }
 
+/** 重试打款：重置失败单为处理中并换新批次号（仅 status=2 可重置） */
+async function resetWithdrawForRetry(id, wxBillNo) {
+    const [result] = await pool.execute(
+        `UPDATE adp_withdraw SET status = 0, wx_bill_no = ?, fail_reason = NULL, finish_time = NULL
+         WHERE id = ? AND status = 2`,
+        [wxBillNo, id]
+    );
+    return result.affectedRows > 0;
+}
+
+/** 人工操作备注 */
+async function updateWithdrawRemark(id, remark) {
+    const [result] = await pool.execute('UPDATE adp_withdraw SET remark = ? WHERE id = ?', [remark, id]);
+    return result.affectedRows > 0;
+}
+
 /** 后台提现单分页（可按状态过滤） */
 async function listWithdrawsForAdmin({ status = null, uid = null, offset, limit }) {
     const where = ['1=1'];
@@ -255,4 +271,6 @@ module.exports = {
     countWithdrawsByUid,
     todayWithdrawStats,
     listWithdrawsForAdmin,
+    resetWithdrawForRetry,
+    updateWithdrawRemark,
 };

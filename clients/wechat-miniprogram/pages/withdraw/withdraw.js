@@ -6,6 +6,7 @@ const WITHDRAW_STATUS = { 0: '处理中', 1: '已到账', 2: '已退回' };
 Page({
   data: {
     statusBarHeight: 20,
+    navBarHeight: 44,
     balance: 0,        // 可提现（元）
     minAmount: 1,      // 最低提现额（元）
     amount: '',        // 用户输入（元）
@@ -15,8 +16,17 @@ Page({
   },
 
   onLoad() {
+    // 自定义导航（app.json navigationStyle=custom，返回按钮需自绘）
     const win = wx.getWindowInfo ? wx.getWindowInfo() : wx.getSystemInfoSync();
-    this.setData({ statusBarHeight: win.statusBarHeight || 20 });
+    const statusBarHeight = win.statusBarHeight || 20;
+    const menu = wx.getMenuButtonBoundingClientRect ? wx.getMenuButtonBoundingClientRect() : null;
+    const navBarHeight = menu ? (menu.top - statusBarHeight) * 2 + menu.height : 44;
+    this.setData({ statusBarHeight, navBarHeight });
+
+  },
+
+  onBack() {
+    wx.navigateBack({ fail: () => wx.switchTab({ url: '/pages/my/my' }) });
   },
 
   onShow() {

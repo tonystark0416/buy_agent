@@ -1,5 +1,13 @@
 <!--pages/rebate/rebate.wxml 返利明细-->
-<view class="page" style="padding-top: {{statusBarHeight + 10}}px;">
+<view class="page">
+  <!-- 自定义导航栏（navigationStyle=custom） -->
+  <view class="custom-nav" style="padding-top: {{statusBarHeight}}px; height: {{navBarHeight}}px;">
+    <view class="custom-nav__back" bindtap="onBack">
+      <text class="custom-nav__arrow">‹</text>
+    </view>
+    <text class="custom-nav__title">返利明细</text>
+  </view>
+  <view class="page__body" style="padding: 10px 0 0;">
 
   <!-- 汇总卡 -->
   <view class="summary-card">
@@ -37,5 +45,6 @@
     </view>
     <view class="flow-more" wx:if="{{loading}}"><text>加载中...</text></view>
     <view class="flow-more" wx:if="{{loaded && !hasMore && flows.length > 0}}"><text>没有更多了</text></view>
+  </view>
   </view>
 </view>

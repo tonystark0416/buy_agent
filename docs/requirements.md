@@ -2,8 +2,8 @@
 
 > 本文档是 buy_agent 项目唯一的需求与迭代追踪文档。每次迭代必须同步更新本文档正文与 Change Log，否则视为迭代未完成。
 
-- 文档版本：v1.20
-- 更新日期：2026-11-28
+- 文档版本：v1.22
+- 更新日期：2026-11-29
 - 维护人：liuweizhao（AI 辅助迭代）
 - 仓库：https://github.com/tonystark0416/buy_agent.git（本地路径 `/Users/liuweizhao/Desktop/buy_agent`，分支 `main`；**自 v1.8 起为 monorepo，含后端 + 后台前端 + C 端小程序，见 2.1 目录结构**）
 
@@ -374,6 +374,8 @@ buy_agent 是一个**多平台 CPS（按成交计费）导购返佣聚合后端�
 
 | 日期 | 版本 | 变更内容 | 关联提交 |
 |---|---|---|---|
+| 2026-11-29 | v1.22 | **后台人工打款功能（投诉兜底 + 线上打款流程测试）**。① DDL：`adp_withdraw` 加 `remark` 字段（人工操作备注，含操作人；`sql/withdraw-remark-migration.sql`，已执行生产库）；② withdrawService 三方法：`retryWithdraw`（失败单重试：重新冻结→复用单据换新批次号→重新调微信，受理失败自动回滚+流水，防超扣防并发）／`manualSettle`（人工核销到账：处理中单核销 frozen、失败单直接扣 balance——适用于已在微信商户平台线下打款的投诉场景，操作不可逆）／`manualRefund`（处理中卡单人工退回：frozen→balance + 流水 type=5）；模型加 `resetWithdrawForRetry/updateWithdrawRemark`；③ admin 接口：`POST /api/admin/rebate/withdraws/:id/retry|settle|refund`（均挂 adminWriteAuth 拦 readonly，操作人取自 admin token username，remark 传参落库）；④ admin-web 提现页操作矩阵：处理中单→[刷新状态/人工到账/人工退回]、失败单→[重新打款/人工到账]、已到账→无操作；人工操作统一 ElMessageBox.prompt 二次确认（展示用户/金额/后果提示，可填备注），表格加「人工备注」列；⑤ **测试线上打款流程路径**：测试号 C 端申请提现（¥1）→ admin 刷新状态看批次终态 → 或失败单点「重新打款」直通微信 V3；admin-web 构建验证通过 | 待提交 |
+| 2026-11-29 | v1.21 | **修复美团订单同步漏单（platform 枚举写死）**。① 根因：`job/meituanOrderSync.fetchOrdersByTimeRange` 请求参数写死 `platform: 2`，实测（真实 query_order 接口，6 个付款时段逐一验证）「外卖红包 CPS」批次订单全部係 `platform=1`（businessLine=1 / actId=7），platform=2 返回 `skuCount=null`、0 条 → 该类订单从未入库；不传 platform 实测亦只覆盖 platform=1。② 修复：新增 `ORDER_PLATFORMS=[1,2]`，双枚举各自分页拉取后按 orderId 去重；分页终止条件改为「当前页非空且累计条数 < skuCount」，`skuCount=null` 按 0 处理防死循环；③ 防御性：`productViewSign/productName` 为 null 时不再 `.split` 抛错被 catch 吞单（缺失填「美团订单」），`payTime/updateTime` 加时间戳兜底；④ 导出 `fetchOrdersByTimeRange` 便于诊断复用；⑤ 验证：同一时段修复前 0 笔 → 修复后 1 笔（订单 `ZQFtWFlUV11WXVBnAG1cX1dW`），语法检查通过；⑥ **历史漏单需手动全量补拉**：worker 每日兜底只补昨天~今天，11-01~11-26 老单不会自动回来，执行 `node job/meituanOrderSync.js 2026-11-01 2026-11-29`（按付款时间逐小时 × 双 platform）或 admin 后台手动同步（最长 30 天）；⑦ 附带发现（未改）：美团订单 `status=3`（联盟语义「已完成」）在 admin-web `STATUS_MAP` 中映射为「已取消」，两平台状态语义混用，待统一 | 待提交 |
 > v1.20 起环境变量全量盘点已并入第 6 章，模板见 `.env.example`。
 
 | 2026-11-28 | v1.20 | **返利提现 P2 + 微信商家转账 P3（全流程打通，等商户密钥即上线）**。① 提现申请（P2）：`withdrawService.applyWithdraw`——校验链：打款通道开关（`config.wxpay.enabled`，未配 `WXPAY_MCHID` 即关）→ 最低额（`REBATE_MIN_WITHDRAW`）→ 当日限额（次数 `REBATE_DAILY_WITHDRAW_COUNT` 默认 3 / 总额 `REBATE_DAILY_WITHDRAW_AMOUNT` 默认 ¥500，失败回滚单不计）→ 收款 openid（`adp_user_auth` biz_code='wx_mini'，未绑提示先小程序登录一次）→ **冻结**：`applyFrozenDelta(uid, -amt, +amt)`（SQL WHERE balance>=amt 防并发超扣）→ 建单 `adp_withdraw`（out_batch_no=`WD{uid}{毫秒}`，uk 幂等）→ 调微信转账；受理失败自动回滚 + 流水 type=5 + 单据 status=2；② 微信商家转账（P3）：`wxTransferService`——V3 API（RSA-SHA256 请求签名 / AES-256-GCM 响应解密 / 私钥进程缓存），`POST /v3/transfer/batches` 发起（单笔一批）+ `GET /v3/transfer/batches/out-batch-no/{no}` 查批次终态；密钥全部走 `.env`（`WXPAY_MCHID/WXPAY_APPID/WXPAY_SERIAL_NO/WXPAY_APIV3_KEY/WXPAY_PRIVATE_KEY_PATH`），不入库；**注意**：若商户后台开通的是「商家转账（升级版）」需按官方文档替换接口路径（服务结构不变）；③ 状态回写：`refreshWithdraw`——查批次终态记账：SUCCESS→frozen 核销、单据 status=1；FAIL/CLOSED→frozen 回滚余额 + 流水 type=5、单据 status=2；处理中不动账；④ 接口：C 端 `POST /api/rebate/withdraw {uid,amount分}` + `GET /api/rebate/withdraw/list`；后台 `GET /api/admin/rebate/withdraws`（状态/uid 过滤分页，含手机号）+ `POST /api/admin/rebate/withdraws/:id/refresh`（手动刷新批次终态；后续可加定时任务轮询）；⑤ 前端：两端新增「返利提现」页（余额卡/金额输入+全部/申请按钮/提现记录列表，状态 tag 处理中橙/已到账绿/已退回红），个人中心菜单「佣金提现」占位改为跳转；返利流水 type=5 语义修正为「提现退回」（成功打款不补流水，type=4 冻结即扣减记录）；api.js 两端补 `applyRebateWithdraw/getRebateWithdrawList`；⑥ 后台 admin-web 新增「提现管理」页（筛选状态/uid，处理中单可点「刷新状态」回查微信）；App 构建 + admin-web 构建验证通过；⑦ **上线清单**：商户平台开通「商家转账到零钱」→ 绑定值物小程序 AppID → 配置服务器 IP 白名单 → `.env` 填 5 项密钥（私钥文件放服务器非 web 目录）→ 重启 | 待提交 |
