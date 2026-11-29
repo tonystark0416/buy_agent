@@ -159,12 +159,12 @@ async function applyFrozenDelta(uid, balanceDelta, frozenDelta) {
     return rows[0] || null;
 }
 
-/** 建提现单 */
-async function createWithdraw({ uid, amount, openid, wxBillNo }) {
+/** 建提现单（source: user=用户申请 / admin=后台人工转账，v1.24 区分来源） */
+async function createWithdraw({ uid, amount, openid, wxBillNo, source = 'user' }) {
     const [result] = await pool.execute(
-        `INSERT INTO adp_withdraw (uid, amount, status, openid, wx_bill_no)
-         VALUES (?, ?, 0, ?, ?)`,
-        [uid, amount, openid, wxBillNo]
+        `INSERT INTO adp_withdraw (uid, amount, status, openid, wx_bill_no, source)
+         VALUES (?, ?, 0, ?, ?, ?)`,
+        [uid, amount, openid, wxBillNo, source]
     );
     return { id: result.insertId, uid, amount, status: 0, wxBillNo };
 }
@@ -231,12 +231,13 @@ async function updateWithdrawRemark(id, remark) {
     return result.affectedRows > 0;
 }
 
-/** 后台提现单分页（可按状态过滤） */
-async function listWithdrawsForAdmin({ status = null, uid = null, offset, limit }) {
+/** 后台提现单分页（可按状态/来源过滤；source: user/admin/null=全部） */
+async function listWithdrawsForAdmin({ status = null, uid = null, source = null, offset, limit }) {
     const where = ['1=1'];
     const params = [];
     if (status !== null && status !== '') { where.push('status = ?'); params.push(Number(status)); }
     if (uid) { where.push('uid = ?'); params.push(Number(uid)); }
+    if (source) { where.push('source = ?'); params.push(source); }
     const whereSql = where.join(' AND ');
     const [rows] = await pool.execute(
         `SELECT w.*, u.phone FROM adp_withdraw w

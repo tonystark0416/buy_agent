@@ -183,7 +183,8 @@ async function adminListWithdraws(query = {}) {
     const offset = (page - 1) * pageSize;
     const status = query.status !== undefined && query.status !== '' ? query.status : null;
     const uid = query.uid ? parseInt(query.uid, 10) || null : null;
-    const { list, total } = await rebateModel.listWithdrawsForAdmin({ status, uid, offset, limit: pageSize });
+    const source = query.source === 'user' || query.source === 'admin' ? query.source : null;
+    const { list, total } = await rebateModel.listWithdrawsForAdmin({ status, uid, source, offset, limit: pageSize });
     return { list, page, pageSize, total, totalPages: Math.ceil(total / pageSize) };
 }
 
@@ -337,6 +338,87 @@ async function manualRefund(withdrawId, operator = 'admin', remark = '') {
     return { id: row.id, status: 2, message: '已人工退回用户余额' };
 }
 
+// ==================== 后台主动发起转账（v1.23，测试/补打） ====================
+
+/**
+ * 后台对用户直接发起转账（admin 代发起提现，跳过当日限额——审计靠 remark 落库）
+ * 完整走：通道检查 → 最低额 → openid → 冻结 → 建单 → 调微信；受理失败自动回滚
+ * @returns {Promise<Object>} { id, status, billNo, message }
+ */
+async function adminInitiateWithdraw({ uid, amountFen, operator = 'admin', remark = '' }) {
+    if (!Number.isInteger(Number(uid)) || Number(uid) <= 0) {
+        const err = new Error('用户 ID 不合法');
+        err.status = 400;
+        throw err;
+    }
+    const amount = Math.round(Number(amountFen));
+    if (!amount || amount <= 0) {
+        const err = new Error('金额不合法');
+        err.status = 400;
+        throw err;
+    }
+    if (!wxTransfer.enabled()) {
+        const err = new Error('微信打款通道未开通（未配置 WXPAY_MCHID）');
+        err.status = 503;
+        throw err;
+    }
+    if (amount < config.rebate.minWithdrawAmount) {
+        const err = new Error(`低于最低提现额 ${(config.rebate.minWithdrawAmount / 100).toFixed(2)} 元`);
+        err.status = 400;
+        throw err;
+    }
+    const openid = await userAuthModel.getOpenidByUser(Number(uid), 'wx_mini');
+    if (!openid) {
+        const err = new Error(`用户 ${uid} 未绑定微信 openid（需先在值物小程序登录一次）`);
+        err.status = 400;
+        throw err;
+    }
+
+    const after = await rebateModel.applyFrozenDelta(Number(uid), -amount, amount);
+    if (!after) {
+        const err = new Error('该用户可提现余额不足（先确认其返利余额）');
+        err.status = 400;
+        throw err;
+    }
+
+    const wxBillNo = genBillNo(uid);
+    let withdraw;
+    try {
+        // source='admin'：后台人工转账，与用户申请区分（v1.24）
+        withdraw = await rebateModel.createWithdraw({ uid: Number(uid), amount, openid, wxBillNo, source: 'admin' });
+    } catch (err) {
+        await rebateModel.applyFrozenDelta(Number(uid), amount, -amount);
+        throw err;
+    }
+
+    try {
+        await wxTransfer.initiateTransfer({
+            outBatchNo: wxBillNo,
+            outDetailNo: `D${wxBillNo}`,
+            openid,
+            amountFen: amount,
+            remark: '值物APP返利提现',
+        });
+        const note = (`后台发起转账（${operator}）${remark ? '：' + remark : ''}`).slice(0, 200);
+        await rebateModel.updateWithdrawRemark(withdraw.id, note);
+        return { id: withdraw.id, status: 0, billNo: wxBillNo, message: '已发起转账，等微信批次终态（用「刷新状态」回查）' };
+    } catch (err) {
+        await rebateModel.applyFrozenDelta(Number(uid), amount, -amount);
+        await rebateModel.createFlow({
+            uid: Number(uid),
+            orderSn: null,
+            type: 5,
+            amount,
+            balanceAfter: null,
+            remark: `提现退回（后台发起转账失败：${String(err.message).slice(0, 80)}）`,
+        });
+        await rebateModel.updateWithdrawStatus(withdraw.id, { status: 2, failReason: String(err.message).slice(0, 200), finishTime: new Date() });
+        const wrapped = new Error(`发起转账失败：${err.message}`);
+        wrapped.status = 502;
+        throw wrapped;
+    }
+}
+
 module.exports = {
     applyWithdraw,
     refreshWithdraw,
@@ -345,4 +427,5 @@ module.exports = {
     retryWithdraw,
     manualSettle,
     manualRefund,
+    adminInitiateWithdraw,
 };

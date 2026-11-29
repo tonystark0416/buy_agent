@@ -9,11 +9,18 @@
           <el-option label="已退回" :value="2" />
         </el-select>
       </el-form-item>
+      <el-form-item label="来源">
+        <el-select v-model="query.source" placeholder="全部" clearable style="width: 140px;" @change="loadList(1)">
+          <el-option label="用户提现" value="user" />
+          <el-option label="人工转账" value="admin" />
+        </el-select>
+      </el-form-item>
       <el-form-item label="用户ID">
         <el-input v-model="query.uid" placeholder="用户ID" clearable style="width: 140px;" @keyup.enter="loadList(1)" />
       </el-form-item>
       <el-form-item>
         <el-button type="primary" @click="loadList(1)">查询</el-button>
+        <el-button type="success" @click="initVisible = true">发起转账</el-button>
       </el-form-item>
     </el-form>
 
@@ -28,6 +35,12 @@
       <el-table-column label="状态" width="100">
         <template #default="{ row }">
           <el-tag :type="statusTagType(row.status)" effect="plain">{{ statusText(row.status) }}</el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column label="来源" width="100">
+        <template #default="{ row }">
+          <el-tag v-if="row.source === 'admin'" type="danger" effect="plain">人工转账</el-tag>
+          <el-tag v-else type="info" effect="plain">用户提现</el-tag>
         </template>
       </el-table-column>
       <el-table-column prop="openid" label="收款 openid" min-width="220" show-overflow-tooltip />
@@ -66,19 +79,44 @@
       style="margin-top: 16px; justify-content: flex-end;"
       @current-change="loadList"
     />
+  <!-- 发起转账弹窗（v1.23） -->
+  <el-dialog v-model="initVisible" title="对用户发起转账" width="440px">
+    <el-alert
+      type="warning"
+      :closable="false"
+      show-icon
+      title="将从用户返利余额中扣减并直接调用微信商家转账，请确认金额与用户无误"
+      style="margin-bottom: 16px;"
+    />
+    <el-form label-width="80px">
+      <el-form-item label="用户 ID" required>
+        <el-input v-model.number="initForm.uid" placeholder="adp_user.id（后台用户管理可查）" />
+      </el-form-item>
+      <el-form-item label="金额(元)" required>
+        <el-input v-model="initForm.amountYuan" placeholder="如 1.00（最低 1 元）" />
+      </el-form-item>
+      <el-form-item label="备注">
+        <el-input v-model="initForm.remark" type="textarea" :rows="2" placeholder="落库到人工备注列（如：测试打款流程）" />
+      </el-form-item>
+    </el-form>
+    <template #footer>
+      <el-button @click="initVisible = false">取消</el-button>
+      <el-button type="primary" :loading="initSubmitting" @click="onInitiate">确认发起</el-button>
+    </template>
+  </el-dialog>
   </div>
 </template>
 
 <script setup>
 import { reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { getWithdrawList, refreshWithdraw, retryWithdraw, settleWithdraw, refundWithdraw } from '../../api/rebate'
+import { getWithdrawList, refreshWithdraw, retryWithdraw, settleWithdraw, refundWithdraw, initiateWithdraw } from '../../api/rebate'
 
 const STATUS_MAP = { 0: '处理中', 1: '已到账', 2: '已退回' }
 const statusText = (s) => STATUS_MAP[s] ?? String(s ?? '-')
 const statusTagType = (s) => (s === 1 ? 'success' : s === 2 ? 'danger' : 'warning')
 
-const query = reactive({ page: 1, pageSize: 20, status: '', uid: '' })
+const query = reactive({ page: 1, pageSize: 20, status: '', uid: '', source: '' })
 const list = ref([])
 const total = ref(0)
 const loading = ref(false)
@@ -154,6 +192,30 @@ function onRefund(row) {
     tip: `将把 ￥${(row.amount / 100).toFixed(2)} 冻结金额退回用户 ${row.phone || row.uid} 余额`,
     action: (id, remark) => refundWithdraw(id, { remark }),
   })
+}
+
+// ==================== 发起转账（v1.23） ====================
+const initVisible = ref(false)
+const initSubmitting = ref(false)
+const initForm = reactive({ uid: '', amountYuan: '', remark: '' })
+
+async function onInitiate() {
+  const uid = Number(initForm.uid)
+  const amountFen = Math.round(Number(initForm.amountYuan) * 100)
+  if (!uid || uid <= 0) return ElMessage.warning('请填写用户 ID')
+  if (!amountFen || amountFen <= 0) return ElMessage.warning('请填写金额')
+  initSubmitting.value = true
+  try {
+    const { data } = await initiateWithdraw({ uid, amount: amountFen, remark: initForm.remark.trim() })
+    ElMessage.success(data.msg || '已发起转账')
+    initVisible.value = false
+    initForm.uid = ''; initForm.amountYuan = ''; initForm.remark = ''
+    loadList()
+  } catch (err) {
+    ElMessage.error(err.response?.data?.msg || '发起失败')
+  } finally {
+    initSubmitting.value = false
+  }
 }
 
 loadList(1)

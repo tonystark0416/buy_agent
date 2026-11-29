@@ -9,6 +9,9 @@ export const getWithdrawList = (params) => request.get('/rebate/withdraws', { pa
 /** 查询微信批次终态并回写记账 */
 export const refreshWithdraw = (id) => request.post(`/rebate/withdraws/${id}/refresh`)
 
+/** 后台对用户直接发起转账（v1.23） */
+export const initiateWithdraw = ({ uid, amount, remark }) => request.post('/rebate/withdraws/initiate', { uid, amount, remark })
+
 /** 重新打款（失败单，v1.22） */
 export const retryWithdraw = (id, { remark } = {}) => request.post(`/rebate/withdraws/${id}/retry`, { remark })
 

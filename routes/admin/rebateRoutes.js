@@ -44,6 +44,21 @@ function manualHandler(action) {
     };
 }
 
+/** POST /withdraws/initiate 后台对用户直接发起转账（测试/补打，v1.23） */
+router.post('/withdraws/initiate', adminWriteAuth, async (req, res) => {
+    try {
+        const operator = (req.admin && req.admin.username) || 'admin';
+        const { uid, amount, remark } = req.body || {};
+        const data = await withdrawService.adminInitiateWithdraw({
+            uid, amountFen: amount, operator, remark: String(remark || '').slice(0, 200),
+        });
+        res.json({ code: 200, msg: data.message || 'ok', data });
+    } catch (err) {
+        const status = err.status || 500;
+        res.status(status).json({ code: status, msg: err.message, data: null });
+    }
+});
+
 /** POST /:id/retry 重新打款（失败单） */
 router.post('/withdraws/:id/retry', adminWriteAuth, manualHandler(
     (id, operator) => withdrawService.retryWithdraw(id, operator)
