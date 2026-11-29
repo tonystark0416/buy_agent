@@ -21,6 +21,28 @@
         </view>
       </view>
 
+      <!-- 返利卡（v1.19，仅唯品会） -->
+      <view class="rebate-card" @tap="goRebate">
+        <view class="rebate-card__row">
+          <view class="rebate-card__col">
+            <text class="rebate-card__value">¥{{ rebate.balance }}</text>
+            <text class="rebate-card__label">可提现</text>
+          </view>
+          <view class="rebate-card__col">
+            <text class="rebate-card__value">¥{{ rebate.pending }}</text>
+            <text class="rebate-card__label">待结算</text>
+          </view>
+          <view class="rebate-card__col">
+            <text class="rebate-card__value">¥{{ rebate.totalEarned }}</text>
+            <text class="rebate-card__label">累计返利</text>
+          </view>
+        </view>
+        <view class="rebate-card__footer">
+          <text>返利明细</text>
+          <text class="rebate-card__arrow">›</text>
+        </view>
+      </view>
+
       <!-- 账号信息卡 -->
       <view class="info-card">
         <view class="info-card__row">
@@ -43,9 +65,9 @@
           <text class="menu-card__label">📦 我的订单</text>
           <text class="menu-card__arrow">›</text>
         </view>
-        <view class="menu-card__item">
-          <text class="menu-card__label">佣金提现</text>
-          <text class="menu-card__value">敬请期待</text>
+        <view class="menu-card__item" @tap="goWithdraw">
+          <text class="menu-card__label">返利提现</text>
+          <text class="menu-card__arrow">›</text>
         </view>
       </view>
 
@@ -61,10 +83,25 @@ import { onShow } from '@dcloudio/uni-app'
 import { getAuth, logout } from '@/utils/auth'
 
 const auth = ref({})
+// 返利汇总（v1.19，元）
+const rebate = ref({ balance: 0, pending: 0, totalEarned: 0 })
 
 onShow(() => {
   auth.value = getAuth()
+  if (auth.value.uid) loadRebate()
 })
+
+async function loadRebate() {
+  rebate.value = await getRebateSummary(auth.value.uid)
+}
+
+function goRebate() {
+  uni.navigateTo({ url: '/pages/rebate/rebate' })
+}
+
+function goWithdraw() {
+  uni.navigateTo({ url: '/pages/withdraw/withdraw' })
+}
 
 const isLoggedIn = computed(() => !!auth.value.uid)
 const uid = computed(() => auth.value.uid || '-')
@@ -297,5 +334,53 @@ function onLogout() {
   font-weight: 600;
   border-radius: 24rpx;
   box-shadow: 0 2rpx 12rpx rgba(0, 0, 0, 0.04);
+}
+
+/* ===== 返利卡（v1.19，仅唯品会） ===== */
+.rebate-card {
+  margin-top: 20rpx;
+  background: #FFFFFF;
+  border-radius: 24rpx;
+  padding: 28rpx;
+  box-shadow: 0 2rpx 12rpx rgba(0, 0, 0, 0.04);
+
+  &__row {
+    display: flex;
+  }
+
+  &__col {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+
+  &__value {
+    font-size: 34rpx;
+    font-weight: 700;
+    color: #34C759;
+  }
+
+  &__label {
+    margin-top: 6rpx;
+    font-size: 22rpx;
+    color: rgba(60, 60, 67, 0.6);
+  }
+
+  &__footer {
+    margin-top: 24rpx;
+    padding-top: 20rpx;
+    border-top: 1rpx solid rgba(60, 60, 67, 0.08);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 26rpx;
+    color: #1C1C1E;
+  }
+
+  &__arrow {
+    font-size: 34rpx;
+    color: rgba(60, 60, 67, 0.36);
+  }
 }
 </style>

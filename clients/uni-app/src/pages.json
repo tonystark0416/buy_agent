@@ -4,6 +4,8 @@
     { "path": "pages/life/life", "style": { "navigationBarTitleText": "吃喝玩乐", "enablePullDownRefresh": true } },
     { "path": "pages/orders/orders", "style": { "navigationBarTitleText": "我的订单", "enablePullDownRefresh": true } },
     { "path": "pages/my/my", "style": { "navigationBarTitleText": "个人中心" } },
+    { "path": "pages/rebate/rebate", "style": { "navigationBarTitleText": "返利明细" } },
+    { "path": "pages/withdraw/withdraw", "style": { "navigationBarTitleText": "返利提现" } },
     { "path": "pages/login/login", "style": { "navigationBarTitleText": "登录" } },
     { "path": "pages/search/search", "style": { "navigationBarTitleText": "搜索" } },
     { "path": "pages/goods/goods", "style": { "navigationBarTitleText": "商品详情" } },

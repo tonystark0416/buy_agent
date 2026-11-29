@@ -1,0 +1,165 @@
+/* pages/withdraw/withdraw.wxss 返利提现（iOS 设计令牌见 app.wxss） */
+.page {
+  min-height: 100vh;
+  padding: 24rpx 32rpx 40rpx;
+  box-sizing: border-box;
+}
+
+/* ===== 余额卡 ===== */
+.balance-card {
+  background: linear-gradient(135deg, #34C759, #248A3D);
+  border-radius: var(--radius-card);
+  padding: 40rpx 36rpx;
+  color: #FFFFFF;
+  display: flex;
+  flex-direction: column;
+}
+
+.balance-card__label {
+  font-size: 24rpx;
+  opacity: 0.9;
+}
+
+.balance-card__value {
+  margin-top: 12rpx;
+  font-size: 72rpx;
+  font-weight: 700;
+}
+
+.balance-card__actions {
+  margin-top: 20rpx;
+}
+
+.balance-card__link {
+  font-size: 24rpx;
+  opacity: 0.85;
+  text-decoration: underline;
+}
+
+/* ===== 表单卡 ===== */
+.form-card {
+  margin-top: 24rpx;
+  background: var(--ios-card);
+  border-radius: var(--radius-card);
+  padding: 28rpx;
+  box-shadow: var(--shadow-card);
+}
+
+.form-card__row {
+  display: flex;
+  align-items: center;
+  border-bottom: 0.5px solid var(--ios-separator);
+  padding-bottom: 20rpx;
+}
+
+.form-card__currency {
+  font-size: 48rpx;
+  font-weight: 700;
+  color: var(--ios-label);
+  margin-right: 12rpx;
+}
+
+.form-card__input {
+  flex: 1;
+  font-size: 44rpx;
+  font-weight: 600;
+  color: var(--ios-label);
+}
+
+.form-card__all {
+  font-size: 26rpx;
+  color: var(--ios-blue);
+  padding: 8rpx 16rpx;
+}
+
+.form-card__tip {
+  display: block;
+  margin-top: 20rpx;
+  font-size: 22rpx;
+  color: var(--ios-label3);
+  line-height: 1.5;
+}
+
+.form-card__btn {
+  margin-top: 28rpx;
+  background: var(--ios-green);
+  color: #FFFFFF;
+  font-size: 30rpx;
+  font-weight: 600;
+  border-radius: 44rpx;
+}
+
+.form-card__btn--disabled {
+  opacity: 0.5;
+}
+
+/* ===== 提现记录 ===== */
+.record-list {
+  margin-top: 32rpx;
+}
+
+.record-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--ios-card);
+  border-radius: var(--radius-card);
+  padding: 24rpx 28rpx;
+  margin-bottom: 16rpx;
+  box-shadow: var(--shadow-card);
+}
+
+.record-item__title {
+  display: block;
+  font-size: 28rpx;
+  font-weight: 600;
+  color: var(--ios-label);
+}
+
+.record-item__time {
+  display: block;
+  margin-top: 6rpx;
+  font-size: 20rpx;
+  color: var(--ios-label3);
+}
+
+.record-item__right {
+  text-align: right;
+}
+
+.record-item__amount {
+  display: block;
+  font-size: 30rpx;
+  font-weight: 700;
+  color: var(--ios-label);
+}
+
+.record-item__status {
+  display: inline-block;
+  margin-top: 6rpx;
+  font-size: 20rpx;
+  padding: 2rpx 12rpx;
+  border-radius: 8rpx;
+}
+
+.record-item__status--ok {
+  color: var(--ios-green);
+  background: rgba(52, 199, 89, 0.12);
+}
+
+.record-item__status--doing {
+  color: var(--ios-orange);
+  background: rgba(255, 149, 0, 0.12);
+}
+
+.record-item__status--back {
+  color: var(--ios-red);
+  background: rgba(255, 59, 48, 0.12);
+}
+
+.record-empty {
+  text-align: center;
+  padding: 80rpx 0;
+  font-size: 26rpx;
+  color: var(--ios-label3);
+}

@@ -42,7 +42,8 @@ async function findOrdersForAdmin(params) {
   const offset = (params.page - 1) * params.pageSize;
   const [rows] = await pool.execute(
     `SELECT order_sn, uid, goods_id, goods_name, goods_img_url, status, platform,
-            order_amount, commission, create_time, update_time
+            order_amount, commission, rebate_rate, rebate_amount, rebate_status,
+            create_time, update_time
      FROM adp_order WHERE ${whereSql}
      ORDER BY ${sortCol} ${sortOrder}
      LIMIT ?, ?`,
@@ -54,7 +55,8 @@ async function findOrdersForAdmin(params) {
 async function findByOrderSn(orderSn) {
   const [rows] = await pool.execute(
     `SELECT order_sn, uid, goods_id, goods_name, goods_img_url, status, platform,
-            order_amount, commission, create_time, update_time
+            order_amount, commission, rebate_rate, rebate_amount, rebate_status,
+            create_time, update_time
      FROM adp_order WHERE order_sn = ?`,
     [orderSn]
   );

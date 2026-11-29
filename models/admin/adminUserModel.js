@@ -48,4 +48,22 @@ async function userOrderStats(uid) {
   return rows;
 }
 
-module.exports = { findUsersForAdmin, findUserById, userOrderStats };
+/**
+ * 批量查用户返利账户（v1.19，用户列表/详情展示余额用）
+ * @returns {Map<uid, {balance, pending, totalEarned}>}
+ */
+async function findRebateAccountsByUids(uids) {
+  if (!Array.isArray(uids) || uids.length === 0) return new Map();
+  const placeholders = uids.map(() => '?').join(',');
+  const [rows] = await pool.execute(
+    `SELECT uid, balance, pending, total_earned FROM adp_rebate_account WHERE uid IN (${placeholders})`,
+    uids
+  );
+  const map = new Map();
+  for (const r of rows) {
+    map.set(r.uid, { balance: r.balance, pending: r.pending, totalEarned: r.total_earned });
+  }
+  return map;
+}
+
+module.exports = { findUsersForAdmin, findUserById, userOrderStats, findRebateAccountsByUids };

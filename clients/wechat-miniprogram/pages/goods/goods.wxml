@@ -48,7 +48,7 @@
         </view>
 
         <!-- 返利信息（暂隐藏） -->
-        <view wx:if="{{false}}" class="rebate-row">
+        <view wx:if="{{goods.rebate > 0}}" class="rebate-row">
           <text class="rebate-label">预估返利</text>
           <text class="rebate-value">¥{{goods.rebate}}</text>
           <text wx:if="{{goods.rebateRate}}" class="rebate-rate">(返{{goods.rebateRate}}%)</text>
@@ -96,7 +96,7 @@
     <!-- 底部操作栏 -->
     <view class="bottom-bar">
       <!-- 底部返利（暂隐藏） -->
-      <view wx:if="{{false}}" class="bottom-rebate">
+      <view wx:if="{{goods.rebate > 0}}" class="bottom-rebate">
         <text class="bottom-rebate-label">返利</text>
         <text class="bottom-rebate-value">¥{{goods.rebate}}</text>
       </view>

@@ -20,6 +20,24 @@ const config = {
         signName: process.env.SMS_SIGN_NAME || '',      // 短信签名
         templateCode: process.env.SMS_TEMPLATE_CODE || '', // 模板 ID
     },
+    // 唯品会返利（2026-11-28 起）：平台佣金按比例让利给消费者
+    // 让利比例在订单入库时快照到 adp_order.rebate_rate，改配置不影响历史订单
+    rebate: {
+        rate: Number(process.env.REBATE_RATE || 0.5),               // 让利比例（0~1），返利金额 = 平台佣金 × rate
+        minWithdrawAmount: Number(process.env.REBATE_MIN_WITHDRAW || 100), // 最低提现额（分）
+        dailyWithdrawCount: Number(process.env.REBATE_DAILY_WITHDRAW_COUNT || 3), // 单用户日提现次数上限
+        dailyWithdrawAmount: Number(process.env.REBATE_DAILY_WITHDRAW_AMOUNT || 50000), // 单用户日提现总额上限（分）
+    },
+    // 微信支付 V3（商家转账到零钱，P3 打款；密钥不入库，配 .env）
+    wxpay: {
+        mchid: process.env.WXPAY_MCHID || '',            // 商户号（10 位）
+        appid: process.env.WXPAY_APPID || '',            // 与商户号绑定的小程序 AppID（收款 openid 所属）
+        serialNo: process.env.WXPAY_SERIAL_NO || '',     // 商户 API 证书序列号
+        apiv3Key: process.env.WXPAY_APIV3_KEY || '',     // APIv3 密钥（32 位，响应解密用）
+        privateKeyPath: process.env.WXPAY_PRIVATE_KEY_PATH || '', // apiclient_key.pem 路径
+        batchName: process.env.WXPAY_BATCH_NAME || '值物APP返利提现',   // 转账批次名
+        enabled: !!process.env.WXPAY_MCHID,              // 未配置时提现接口返回「打款通道未开通」
+    },
     vip_cps_key: {
         appKey: process.env.VIP_CPS_APPKEY,
         appSecret: process.env.VIP_CPS_APPSECRET,

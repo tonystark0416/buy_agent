@@ -29,6 +29,12 @@ const routes = [
         name: 'GoodsList',
         component: () => import('../views/goods/GoodsList.vue'),
         meta: { title: '商品管理' }
+      },
+      {
+        path: 'withdraw',
+        name: 'WithdrawList',
+        component: () => import('../views/rebate/WithdrawList.vue'),
+        meta: { title: '提现管理' }
       }
     ]
   }

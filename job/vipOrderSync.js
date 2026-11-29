@@ -10,6 +10,7 @@ require('dotenv').config({ path: path.resolve(__dirname, '../.env') });
 const { orderList } = require('../services/platforms/vipService');
 const { createAdpOrder, findOrder, updateOrder } = require('../models/adpOrderModel');
 const { formatBeijing } = require('../utils/timeUtils');
+const rebateService = require('../services/rebateService');
 
 
 /**
@@ -79,7 +80,7 @@ async function fetchOrdersByTimeRange(startTimestamp, endTimestamp, { byUpdateTi
  * @param {Array} orders - 唯品会订单原始数据
  */
 async function saveOrdersToDatabase(orders) {
-    let insertCount = 0, updateCount = 0, errorCount = 0; //统计数据
+    let insertCount = 0, updateCount = 0, errorCount = 0, rebateCount = 0; //统计数据
 
     for (const order of orders) {
         const orderSn = order.orderSn;          
@@ -111,6 +112,21 @@ async function saveOrdersToDatabase(orders) {
             } else {
                 await createAdpOrder(orderData);
                 insertCount++;
+            }
+
+            // 唯品会返利落账（v1.19）：状态机按 rebate_status 幂等，重复同步安全
+            try {
+                const changed = await rebateService.applyOrderRebate({
+                    orderSn,
+                    uid: order.openId,
+                    commission: order.commission,
+                    status: Number(newStatus),
+                });
+                if (changed) rebateCount++;
+            } catch (rebateErr) {
+                // 返利落账失败不阻塞订单同步，留错误计数供排查
+                errorCount++;
+                console.error('[vipOrderSync] 返利落账失败:', orderSn, rebateErr.message);
             }
         } catch (error) {
             console.error(`[错误] 处理订单 ${orderSn} 时出错:`, error);

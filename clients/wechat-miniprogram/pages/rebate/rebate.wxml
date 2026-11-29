@@ -1,0 +1,41 @@
+<!--pages/rebate/rebate.wxml 返利明细-->
+<view class="page" style="padding-top: {{statusBarHeight + 10}}px;">
+
+  <!-- 汇总卡 -->
+  <view class="summary-card">
+    <view class="summary-card__col">
+      <text class="summary-card__value">¥{{summary.balance}}</text>
+      <text class="summary-card__label">可提现</text>
+    </view>
+    <view class="summary-card__col">
+      <text class="summary-card__value">¥{{summary.pending}}</text>
+      <text class="summary-card__label">待结算</text>
+    </view>
+    <view class="summary-card__col">
+      <text class="summary-card__value">¥{{summary.totalEarned}}</text>
+      <text class="summary-card__label">累计返利</text>
+    </view>
+  </view>
+  <text class="summary-tip">仅唯品会订单参与返利；订单确认收货并结算后到账</text>
+
+  <!-- 流水列表 -->
+  <view class="flow-list">
+    <view class="flow-item" wx:for="{{flows}}" wx:key="id">
+      <view class="flow-item__icon flow-item__icon--{{item.cls}}"><text>{{item.icon}}</text></view>
+      <view class="flow-item__body">
+        <text class="flow-item__title">{{item.typeText}}</text>
+        <text class="flow-item__sub" wx:if="{{item.remark}}">{{item.remark}}</text>
+        <text class="flow-item__time">{{item.timeText}}</text>
+      </view>
+      <text class="flow-item__amount flow-item__amount--{{item.positive ? 'in' : 'out'}}">{{item.positive ? '+' : ''}}{{item.amountYuan}}</text>
+    </view>
+
+    <view class="flow-empty" wx:if="{{loaded && flows.length === 0}}">
+      <view class="flow-empty__icon">💰</view>
+      <text class="flow-empty__text">暂无返利记录</text>
+      <text class="flow-empty__tip">从首页购买唯品会商品，确认收货后返利自动到账</text>
+    </view>
+    <view class="flow-more" wx:if="{{loading}}"><text>加载中...</text></view>
+    <view class="flow-more" wx:if="{{loaded && !hasMore && flows.length > 0}}"><text>没有更多了</text></view>
+  </view>
+</view>

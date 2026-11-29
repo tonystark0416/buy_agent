@@ -71,6 +71,17 @@
             <span class="commission">￥{{ row.commission }}</span>
           </template>
         </el-table-column>
+        <el-table-column label="返利" width="140" align="right">
+          <template #default="{ row }">
+            <template v-if="row.rebate_amount !== null && row.rebate_amount !== undefined">
+              <span class="rebate-amount">￥{{ fenToYuan(row.rebate_amount) }}</span>
+              <el-tag :type="rebateStatusTagType(row.rebate_status)" size="small" effect="plain" style="margin-left: 6px;">
+                {{ rebateStatusText(row.rebate_status) }}
+              </el-tag>
+            </template>
+            <span v-else>-</span>
+          </template>
+        </el-table-column>
         <el-table-column label="状态" width="100">
           <template #default="{ row }">
             <el-tag :type="statusTagType(row.status)" effect="plain">{{ statusText(row.status) }}</el-tag>
@@ -121,6 +132,15 @@
           </el-descriptions-item>
           <el-descriptions-item label="订单金额">￥{{ detail.order.order_amount }}</el-descriptions-item>
           <el-descriptions-item label="佣金">￥{{ detail.order.commission }}</el-descriptions-item>
+          <el-descriptions-item label="返利">
+            <template v-if="detail.order.rebate_amount !== null && detail.order.rebate_amount !== undefined">
+              ￥{{ fenToYuan(detail.order.rebate_amount) }}
+              <el-tag :type="rebateStatusTagType(detail.order.rebate_status)" size="small" effect="plain">
+                {{ rebateStatusText(detail.order.rebate_status) }}
+              </el-tag>
+            </template>
+            <span v-else>-</span>
+          </el-descriptions-item>
           <el-descriptions-item label="状态">{{ statusText(detail.order.status) }}（{{ detail.order.status }}）</el-descriptions-item>
           <el-descriptions-item label="下单时间">{{ detail.order.create_time }}</el-descriptions-item>
           <el-descriptions-item label="更新时间">{{ detail.order.update_time }}</el-descriptions-item>
@@ -236,6 +256,20 @@ function statusTagType(status) {
   if (STATUS_MAP[status] === '已完成' || STATUS_MAP[status] === '已结算') return 'success'
   if (STATUS_MAP[status] === '已取消' || STATUS_MAP[status] === '已失效') return 'info'
   return 'warning'
+}
+
+// 返利状态（v1.19）
+const REBATE_STATUS_MAP = { 0: '', 1: '待结算', 2: '已入账', 3: '已冲回' }
+function rebateStatusText(s) {
+  return REBATE_STATUS_MAP[s] || ''
+}
+function rebateStatusTagType(s) {
+  if (s === 2) return 'success'
+  if (s === 3) return 'danger'
+  return 'warning'
+}
+function fenToYuan(fen) {
+  return Math.round(Number(fen || 0)) / 100
 }
 
 function platformTagType(platform) {
@@ -488,5 +522,10 @@ onUnmounted(stopPolling)
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+.rebate-amount {
+  color: #67C23A;
+  font-weight: 600;
 }
 </style>

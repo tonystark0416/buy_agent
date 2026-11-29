@@ -1,0 +1,156 @@
+/* pages/rebate/rebate.wxss 返利明细（iOS 设计令牌见 app.wxss） */
+.page {
+  min-height: 100vh;
+  padding: 24rpx 32rpx 40rpx;
+  box-sizing: border-box;
+}
+
+/* ===== 汇总卡 ===== */
+.summary-card {
+  display: flex;
+  background: var(--ios-card);
+  border-radius: var(--radius-card);
+  padding: 32rpx 20rpx;
+  box-shadow: var(--shadow-card);
+}
+
+.summary-card__col {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.summary-card__value {
+  font-size: 36rpx;
+  font-weight: 700;
+  color: var(--ios-green);
+}
+
+.summary-card__label {
+  margin-top: 8rpx;
+  font-size: 22rpx;
+  color: var(--ios-label2);
+}
+
+.summary-tip {
+  display: block;
+  margin-top: 16rpx;
+  font-size: 22rpx;
+  color: var(--ios-label3);
+  text-align: center;
+}
+
+/* ===== 流水列表 ===== */
+.flow-list {
+  margin-top: 24rpx;
+}
+
+.flow-item {
+  display: flex;
+  align-items: center;
+  background: var(--ios-card);
+  border-radius: var(--radius-card);
+  padding: 24rpx 28rpx;
+  margin-bottom: 16rpx;
+  box-shadow: var(--shadow-card);
+}
+
+.flow-item__icon {
+  width: 72rpx;
+  height: 72rpx;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 32rpx;
+  flex-shrink: 0;
+  background: var(--ios-fill);
+}
+
+.flow-item__icon--in {
+  background: rgba(52, 199, 89, 0.12);
+}
+
+.flow-item__icon--pending {
+  background: rgba(255, 149, 0, 0.12);
+}
+
+.flow-item__icon--back {
+  background: rgba(255, 59, 48, 0.12);
+}
+
+.flow-item__body {
+  flex: 1;
+  margin-left: 20rpx;
+  overflow: hidden;
+}
+
+.flow-item__title {
+  display: block;
+  font-size: 28rpx;
+  font-weight: 600;
+  color: var(--ios-label);
+}
+
+.flow-item__sub {
+  display: block;
+  margin-top: 4rpx;
+  font-size: 22rpx;
+  color: var(--ios-label2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.flow-item__time {
+  display: block;
+  margin-top: 4rpx;
+  font-size: 20rpx;
+  color: var(--ios-label3);
+}
+
+.flow-item__amount {
+  font-size: 30rpx;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.flow-item__amount--in {
+  color: var(--ios-green);
+}
+
+.flow-item__amount--out {
+  color: var(--ios-red);
+}
+
+/* ===== 空/加载状态 ===== */
+.flow-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 120rpx 0;
+}
+
+.flow-empty__icon {
+  font-size: 88rpx;
+  margin-bottom: 24rpx;
+}
+
+.flow-empty__text {
+  font-size: 28rpx;
+  color: var(--ios-label2);
+}
+
+.flow-empty__tip {
+  margin-top: 12rpx;
+  font-size: 22rpx;
+  color: var(--ios-label3);
+}
+
+.flow-more {
+  text-align: center;
+  padding: 30rpx 0;
+  font-size: 26rpx;
+  color: var(--ios-label3);
+}

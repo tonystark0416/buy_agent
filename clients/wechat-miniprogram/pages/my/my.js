@@ -1,4 +1,5 @@
 const app = getApp();
+const api = require('../../utils/api');
 
 Page({
   data: {
@@ -9,6 +10,8 @@ Page({
     phoneMasked: '',
     avatarText: '值',
     avatarUrl: '',
+    // 返利汇总（v1.19，元）
+    rebate: { balance: 0, pending: 0, totalEarned: 0 },
   },
 
   onShow() {
@@ -33,6 +36,19 @@ Page({
       avatarText: phone ? phone.slice(-2) : '值',
       avatarUrl: (userInfo && userInfo.avatar) || '',
     });
+
+    if (isLoggedIn) this.loadRebateSummary(userId);
+  },
+
+  /** 返利汇总（v1.19） */
+  async loadRebateSummary(userId) {
+    const rebate = await api.getRebateSummary(userId);
+    this.setData({ rebate });
+  },
+
+  /** 返利明细页 */
+  onGoRebate() {
+    wx.navigateTo({ url: '/pages/rebate/rebate' });
   },
 
   /** 手机号打码：138****0000 */
@@ -51,9 +67,9 @@ Page({
     wx.switchTab({ url: '/pages/orders/orders' });
   },
 
-  /** 佣金提现（未开放占位） */
+  /** 返利提现（v1.20 提现页） */
   onWithdraw() {
-    wx.showToast({ title: '敬请期待', icon: 'none' });
+    wx.navigateTo({ url: '/pages/withdraw/withdraw' });
   },
 
   /** 退出登录：清本地登录态 + 重置 globalData */

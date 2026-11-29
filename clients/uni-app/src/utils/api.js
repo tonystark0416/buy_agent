@@ -305,6 +305,11 @@ export async function getProductDetail(goodsId, platform = 'vip') {
     const detailImages = Array.isArray(d.detailImages) ? d.detailImages.filter(Boolean) : []
     const salePrice = parseFloat(prices.salePrice) || 0
     const marketPrice = parseFloat(prices.marketPrice) || 0
+    // 返利展示（v1.19）：让利比例与后端 config.rebate.rate（REBATE_RATE，初定 0.5）对齐，
+    // 展示口径 = 平台预估佣金 × 让利比例，实际以订单结算后 rebate_amount 为准
+    const VIP_REBATE_SHARE = 0.5
+    const commissionAmount = parseFloat(commission.amount) || 0
+    const commissionRate = parseFloat(commission.rate) || 0
     return {
       code: 0,
       data: {
@@ -314,8 +319,8 @@ export async function getProductDetail(goodsId, platform = 'vip') {
         detailImages,
         price: salePrice,
         originalPrice: marketPrice,
-        rebate: parseFloat(commission.amount) || 0,
-        rebateRate: parseFloat(commission.rate) || 0,
+        rebate: Math.round(commissionAmount * VIP_REBATE_SHARE * 100) / 100,
+        rebateRate: +(commissionRate * VIP_REBATE_SHARE).toFixed(2),
         tags: Array.isArray(d.tags) ? d.tags : [],
         destUrl: d.url || '',
         priceDesc: prices.priceDesc || '',
@@ -562,6 +567,9 @@ export async function getOrderList(uid, page = 1, platform = 'vip') {
         goodsName: item.goods_name || '',
         goodsImgUrl: item.goods_img_url || '',
         createTime: item.create_time || '',
+        // 返利（v1.19）：分 → 元；仅 vip 平台单有值
+        rebateAmount: item.rebate_amount != null ? Math.round(item.rebate_amount) / 100 : null,
+        rebateStatus: item.rebate_status || 0,
       })),
       page: parseInt(d.page, 10) || page,
       total: parseInt(d.total, 10) || 0,
@@ -570,6 +578,94 @@ export async function getOrderList(uid, page = 1, platform = 'vip') {
   } catch (err) {
     console.warn('[API] getOrderList 失败:', err.message)
     return { list: [], page: 1, total: 0, totalPages: 0 }
+  }
+}
+
+// ==================== 返利（v1.19，仅唯品会） ====================
+
+const fenToYuan = (fen) => Math.round(Number(fen || 0)) / 100
+
+/**
+ * 用户返利汇总 GET /api/rebate/summary?uid=
+ * @returns {Promise<Object>} { balance, pending, totalEarned, withdrawable, minWithdrawAmount }（金额已转元）
+ */
+export async function getRebateSummary(uid = getUid()) {
+  if (!uid) return { balance: 0, pending: 0, totalEarned: 0 }
+  try {
+    const result = await request(`${BASE_URL}/api/rebate/summary?uid=${encodeURIComponent(uid)}`)
+    const d = result && result.code === 200 ? result.data : null
+    if (!d) return { balance: 0, pending: 0, totalEarned: 0 }
+    return {
+      balance: fenToYuan(d.balance),
+      pending: fenToYuan(d.pending),
+      totalEarned: fenToYuan(d.totalEarned),
+      withdrawable: !!d.withdrawable,
+      minWithdrawAmount: fenToYuan(d.minWithdrawAmount),
+    }
+  } catch (err) {
+    console.warn('[API] getRebateSummary 失败:', err.message)
+    return { balance: 0, pending: 0, totalEarned: 0 }
+  }
+}
+
+/**
+ * 返利流水分页 GET /api/rebate/flows?uid=&page=
+ * @returns {Promise<Object>} { list, total, page, pageSize }（amountYuan 已转元）
+ */
+export async function getRebateFlows(uid = getUid(), page = 1, pageSize = 20) {
+  if (!uid) return { list: [], total: 0, page: 1 }
+  try {
+    const query = `uid=${encodeURIComponent(uid)}&page=${page}&pageSize=${pageSize}`
+    const result = await request(`${BASE_URL}/api/rebate/flows?${query}`)
+    const d = result && result.code === 200 ? result.data : null
+    if (!d || !Array.isArray(d.list)) return { list: [], total: 0, page }
+    return {
+      list: d.list.map((f) => ({ ...f, amountYuan: fenToYuan(f.amount) })),
+      total: d.total || 0,
+      page: d.page || page,
+      pageSize: d.pageSize || pageSize,
+    }
+  } catch (err) {
+    console.warn('[API] getRebateFlows 失败:', err.message)
+    return { list: [], total: 0, page }
+  }
+}
+
+// ==================== 提现（v1.20 P2/P3） ====================
+
+/**
+ * 发起提现 POST /api/rebate/withdraw  {uid, amount(分)}
+ * @returns {Promise<{code:number, msg:string, data:Object|null}>}
+ */
+export function applyRebateWithdraw(uid, amountFen) {
+  if (!uid) return Promise.resolve({ code: 400, msg: '请先登录', data: null })
+  return new Promise((resolve) => {
+    uni.request({
+      url: `${BASE_URL}/api/rebate/withdraw`,
+      method: 'POST',
+      header: { 'content-type': 'application/json', 'X-Client-Ver': '2' },
+      data: { uid: Number(uid), amount: Math.round(amountFen) },
+      success: (res) => resolve(res.data || { code: -1, msg: '请求失败', data: null }),
+      fail: (err) => resolve({ code: -1, msg: err.errMsg || '网络异常', data: null }),
+    })
+  })
+}
+
+/**
+ * 提现记录分页 GET /api/rebate/withdraw/list?uid=&page=
+ * @returns {Promise<Object>} { list, total, page, pageSize }
+ */
+export async function getRebateWithdrawList(uid = getUid(), page = 1) {
+  if (!uid) return { list: [], total: 0, page: 1 }
+  try {
+    const query = `uid=${encodeURIComponent(uid)}&page=${page}`
+    const result = await request(`${BASE_URL}/api/rebate/withdraw/list?${query}`)
+    const d = result && result.code === 200 ? result.data : null
+    if (!d || !Array.isArray(d.list)) return { list: [], total: 0, page }
+    return { list: d.list.map((w) => ({ ...w, amountYuan: fenToYuan(w.amount) })), total: d.total || 0, page: d.page || page }
+  } catch (err) {
+    console.warn('[API] getRebateWithdrawList 失败:', err.message)
+    return { list: [], total: 0, page }
   }
 }
 

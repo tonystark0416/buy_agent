@@ -1,0 +1,48 @@
+<!--pages/withdraw/withdraw.wxml 返利提现-->
+<view class="page" style="padding-top: {{statusBarHeight + 10}}px;">
+
+  <!-- 余额卡 -->
+  <view class="balance-card">
+    <text class="balance-card__label">可提现余额（元）</text>
+    <text class="balance-card__value">{{balance}}</text>
+    <view class="balance-card__actions">
+      <text class="balance-card__link" bindtap="onGoFlows">返利明细 ›</text>
+    </view>
+  </view>
+
+  <!-- 申请表单 -->
+  <view class="form-card">
+    <view class="form-card__row">
+      <text class="form-card__currency">￥</text>
+      <input
+        class="form-card__input"
+        type="digit"
+        value="{{amount}}"
+        placeholder="提现金额"
+        bindinput="onAmountInput"
+      />
+      <text class="form-card__all" bindtap="onFillAll">全部</text>
+    </view>
+    <text class="form-card__tip">最低提现 {{minAmount}} 元；打款到微信零钱（需微信收款确认），失败金额自动退回余额</text>
+    <button class="form-card__btn {{submitting ? 'form-card__btn--disabled' : ''}}" disabled="{{submitting}}" bindtap="onSubmit">
+      {{submitting ? '提交中...' : '申请提现'}}
+    </button>
+  </view>
+
+  <!-- 提现记录 -->
+  <view class="record-list">
+    <view class="record-item" wx:for="{{records}}" wx:key="id">
+      <view class="record-item__body">
+        <text class="record-item__title">提现</text>
+        <text class="record-item__time">{{item.timeText}}</text>
+      </view>
+      <view class="record-item__right">
+        <text class="record-item__amount">￥{{item.amountYuan}}</text>
+        <text class="record-item__status record-item__status--{{item.statusCls}}">{{item.statusText}}</text>
+      </view>
+    </view>
+    <view class="record-empty" wx:if="{{loaded && records.length === 0}}">
+      <text>暂无提现记录</text>
+    </view>
+  </view>
+</view>

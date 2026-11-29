@@ -44,6 +44,12 @@
           <text class="order-card__commission-label">佣金</text>
           <text class="order-card__commission-value">¥{{ o.commission }}</text>
         </view>
+        <!-- 返利（v1.19，仅 vip 单）：绿色胶囊 -->
+        <view class="order-card__rebate" v-if="o.rebateAmount !== null && o.rebateAmount !== undefined">
+          <text class="order-card__rebate-label">返利</text>
+          <text class="order-card__rebate-value">¥{{ o.rebateAmount }}</text>
+          <text class="order-card__rebate-status" v-if="rebateStatusText(o.rebateStatus)">{{ rebateStatusText(o.rebateStatus) }}</text>
+        </view>
       </view>
     </view>
 
@@ -76,6 +82,12 @@ const loading = ref(false)
 
 function statusText(s) {
   return ORDER_STATUS_TEXT[s] || '未知'
+}
+
+// 返利状态文案（v1.19）
+const REBATE_STATUS_TEXT = { 1: '待结算', 2: '已入账', 3: '已冲回' }
+function rebateStatusText(s) {
+  return REBATE_STATUS_TEXT[s] || ''
 }
 
 async function load(reset = false) {
@@ -249,6 +261,32 @@ onReachBottom(() => {
     font-size: 26rpx;
     font-weight: 700;
     color: #34C759;
+  }
+
+  /* 返利（v1.19）：系统蓝胶囊（与佣金绿区分） */
+  &__rebate {
+    display: flex;
+    align-items: center;
+    gap: 10rpx;
+    background: rgba(0, 122, 255, 0.1);
+    border-radius: 26rpx;
+    padding: 8rpx 20rpx;
+  }
+
+  &__rebate-label {
+    font-size: 22rpx;
+    color: #007AFF;
+  }
+
+  &__rebate-value {
+    font-size: 26rpx;
+    font-weight: 700;
+    color: #007AFF;
+  }
+
+  &__rebate-status {
+    font-size: 20rpx;
+    color: rgba(60, 60, 67, 0.6);
   }
 }
 

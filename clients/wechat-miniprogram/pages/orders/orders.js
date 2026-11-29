@@ -15,6 +15,13 @@ const STATUS_MAP = {
   2: '已结算',
 };
 
+// 返利状态映射（v1.19）
+const REBATE_STATUS_MAP = {
+  1: '待结算',
+  2: '已入账',
+  3: '已冲回',
+};
+
 /**
  * 毫秒时间戳转 2026/8/20 13:22:23 格式
  * @param {string|number} ts - 毫秒时间戳
@@ -129,6 +136,7 @@ Component({
           createTimeText: formatTime(item.createTime),
           platformText: this.getPlatformName(item.platform),
           statusText: STATUS_MAP[item.status] !== undefined ? STATUS_MAP[item.status] : '处理中',
+          rebateStatusText: REBATE_STATUS_MAP[item.rebateStatus] || '',
         }));
 
         this.setData({

@@ -23,6 +23,28 @@
       </view>
     </view>
 
+    <!-- 返利卡（v1.19，仅唯品会） -->
+    <view class="rebate-card" hover-class="item-hover" bindtap="onGoRebate">
+      <view class="rebate-card__row">
+        <view class="rebate-card__col">
+          <text class="rebate-card__value">¥{{rebate.balance}}</text>
+          <text class="rebate-card__label">可提现</text>
+        </view>
+        <view class="rebate-card__col">
+          <text class="rebate-card__value">¥{{rebate.pending}}</text>
+          <text class="rebate-card__label">待结算</text>
+        </view>
+        <view class="rebate-card__col">
+          <text class="rebate-card__value">¥{{rebate.totalEarned}}</text>
+          <text class="rebate-card__label">累计返利</text>
+        </view>
+      </view>
+      <view class="rebate-card__footer">
+        <text>返利明细</text>
+        <text class="rebate-card__arrow">›</text>
+      </view>
+    </view>
+
     <!-- 账号信息卡 -->
     <view class="info-card">
       <view class="info-card__row">
@@ -42,8 +64,8 @@
         <text class="menu-card__arrow">›</text>
       </view>
       <view class="menu-card__item" hover-class="item-hover" bindtap="onWithdraw">
-        <text class="menu-card__label">佣金提现</text>
-        <text class="menu-card__value">敬请期待</text>
+        <text class="menu-card__label">返利提现</text>
+        <text class="menu-card__arrow">›</text>
       </view>
     </view>
 

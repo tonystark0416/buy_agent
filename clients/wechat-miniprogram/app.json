@@ -7,7 +7,9 @@
     "pages/search/search",
     "pages/goods/goods",
     "pages/meituan-goods/meituan-goods",
-    "pages/my/my"
+    "pages/my/my",
+    "pages/rebate/rebate",
+    "pages/withdraw/withdraw"
   ],
   "window": {
     "navigationBarTextStyle": "black",

@@ -149,6 +149,33 @@
   color: var(--ios-label);
 }
 
+/* 返利（v1.19）：绿色胶囊 */
+.order-rebate {
+  display: flex;
+  align-items: baseline;
+  gap: 8rpx;
+  background: rgba(52, 199, 89, 0.1);
+  border-radius: 12rpx;
+  padding: 8rpx 16rpx;
+}
+
+.order-rebate-label {
+  font-size: 22rpx;
+  color: var(--ios-green);
+}
+
+.order-rebate-value {
+  font-size: 28rpx;
+  font-weight: 700;
+  color: var(--ios-green);
+}
+
+.order-rebate-status {
+  font-size: 20rpx;
+  color: var(--ios-label2);
+}
+
+
 /* ==================== 加载 / 空状态 ==================== */
 
 .empty-container {

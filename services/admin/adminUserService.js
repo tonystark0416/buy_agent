@@ -18,8 +18,21 @@ async function getUserList(query) {
     openid: query.openid ? String(query.openid).trim() : null
   };
   const { list, total } = await adminUserModel.findUsersForAdmin(params);
+
+  // 返利余额（v1.19）：批量查账户表 merge（无账户行显示 0）
+  const rebateMap = await adminUserModel.findRebateAccountsByUids(list.map((u) => u.id));
+  const listWithRebate = list.map((u) => {
+    const acct = rebateMap.get(u.id);
+    return {
+      ...u,
+      rebateBalance: acct ? acct.balance : 0,        // 分
+      rebatePending: acct ? acct.pending : 0,        // 分
+      rebateTotalEarned: acct ? acct.totalEarned : 0 // 分
+    };
+  });
+
   return {
-    list,
+    list: listWithRebate,
     page: params.page,
     pageSize: params.pageSize,
     total,
@@ -57,7 +70,10 @@ async function getUserDetail(id) {
     }),
     { orderCount: 0, totalAmount: 0, totalCommission: 0 }
   );
-  return { user, statsByPlatform, summary };
+  // 返利账户（v1.19）
+  const rebateMap = await adminUserModel.findRebateAccountsByUids([userId]);
+  const rebate = rebateMap.get(userId) || { balance: 0, pending: 0, totalEarned: 0 };
+  return { user, statsByPlatform, summary, rebate };
 }
 
 module.exports = { getUserList, getUserDetail };

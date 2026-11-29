@@ -24,6 +24,9 @@
         <el-table-column label="openid" min-width="260" show-overflow-tooltip>
           <template #default="{ row }">{{ row.openid || '-' }}</template>
         </el-table-column>
+        <el-table-column label="返利余额" width="110" align="right">
+          <template #default="{ row }">￥{{ fenToYuan(row.rebateBalance) }}</template>
+        </el-table-column>
         <el-table-column label="操作" width="90" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="openDetail(row.id)">详情</el-button>
@@ -54,6 +57,9 @@
           <el-descriptions-item label="用户ID">{{ detail.user.id }}</el-descriptions-item>
           <el-descriptions-item label="手机号">{{ detail.user.phone }}</el-descriptions-item>
           <el-descriptions-item label="openid">{{ detail.user.openid || '-' }}</el-descriptions-item>
+          <el-descriptions-item label="返利可提现">￥{{ fenToYuan(detail.rebate && detail.rebate.balance) }}</el-descriptions-item>
+          <el-descriptions-item label="返利待结算">￥{{ fenToYuan(detail.rebate && detail.rebate.pending) }}</el-descriptions-item>
+          <el-descriptions-item label="累计返利">￥{{ fenToYuan(detail.rebate && detail.rebate.totalEarned) }}</el-descriptions-item>
         </el-descriptions>
 
         <el-divider content-position="left">订单汇总</el-divider>
@@ -165,6 +171,10 @@ function handleReset() {
   query.phone = ''
   query.id = ''
   loadList(1)
+}
+
+function fenToYuan(fen) {
+  return Math.round(Number(fen || 0)) / 100
 }
 
 async function openDetail(id) {

@@ -9,6 +9,7 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const config = require('../config/config.js');
 const UserModel = require('../models/adpUserModel.js');
+const UserAuthModel = require('../models/adpUserAuthModel.js');
 
 const JWT_SECRET = config.jwt.secret; // 缺失时 config 加载期即报错（fail-fast）
 const JWT_EXPIRES_IN = config.jwt.expiresIn;
@@ -97,18 +98,21 @@ async function loginByCode({ phone, code, openid }) {
     codeStore.delete(phone);
   }
 
-  // 已有账号：直接登录；携带 openid 时补绑定
+  // 已有账号：直接登录；携带 openid 时补绑定（v1.19 起 openid 归位 adp_user_auth）
   let user = await UserModel.findByPhone(phone);
   if (user) {
-    if (openid && user.openid !== openid) {
-      await UserModel.updateUserInfo(user, openid);
+    if (openid) {
+      await UserAuthModel.upsertAuth({ userId: user.id, openid });
       user = { ...user, openid };
     }
     return loginSuccess(user);
   }
 
-  // 无账号：验证码登录即注册
+  // 无账号：验证码登录即注册（openid 归位 auth 表）
   user = await UserModel.createUser(phone, null, openid || null);
+  if (openid) {
+    await UserAuthModel.upsertAuth({ userId: user.id, openid });
+  }
   return loginSuccess(user);
 }
 
@@ -135,7 +139,7 @@ async function register({phone, password, openid}) {
   // console.log('existingUser:', existingUser);
   //查询到手机号记录，应该直接登录
   if (existingUser) {
-    UserModel.updateUserInfo(existingUser, openid); //更新openid
+    if (openid) await UserAuthModel.upsertAuth({ userId: existingUser.id, openid }); // v1.19 openid 归位 auth 表
     return loginSuccess(existingUser);
     // throw new Error('该手机号已注册，请直接登录');
   }
@@ -147,6 +151,7 @@ async function register({phone, password, openid}) {
     }
     const passwordHash = await bcrypt.hash(password, 10);
     const user = await UserModel.createUser(phone, passwordHash, openid);
+    if (openid) await UserAuthModel.upsertAuth({ userId: user.id, openid });
     return loginSuccess(user);
   }
 
@@ -157,6 +162,7 @@ async function register({phone, password, openid}) {
       throw new Error('该openid已绑定其他账号，请使用其他openid或解绑后再注册');
     }
     const user = await UserModel.createUser(phone, null, openid);
+    await UserAuthModel.upsertAuth({ userId: user.id, openid });
     return loginSuccess(user);
   }
 

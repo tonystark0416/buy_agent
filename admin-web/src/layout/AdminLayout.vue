@@ -21,6 +21,10 @@
           <el-icon><Goods /></el-icon>
           <span>商品管理</span>
         </el-menu-item>
+        <el-menu-item index="/withdraw">
+          <el-icon><Money /></el-icon>
+          <span>提现管理</span>
+        </el-menu-item>
       </el-menu>
     </el-aside>
 

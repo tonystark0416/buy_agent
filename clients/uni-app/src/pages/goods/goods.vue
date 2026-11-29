@@ -33,6 +33,13 @@
           </template>
         </view>
       </view>
+      <!-- 返利行（v1.19）：让利比例折算，订单结算后到账 -->
+      <view v-if="goods.rebate > 0" class="rebate-row">
+        <text class="rebate-label">预估返利</text>
+        <text class="rebate-value">¥{{ goods.rebate }}</text>
+        <text v-if="goods.rebateRate" class="rebate-rate">(返{{ goods.rebateRate }}%)</text>
+        <text class="rebate-tip">确认收货后到账</text>
+      </view>
     </view>
 
     <!-- 商品标题 -->
@@ -247,6 +254,38 @@ async function onBuy() {
   font-size: 22rpx;
   color: #FF3B30;
   opacity: 0.7;
+}
+
+/* 返利行（v1.19）：绿色分隔行 */
+.rebate-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8rpx;
+  margin-top: 16rpx;
+  padding-top: 16rpx;
+  border-top: 1rpx solid rgba(60, 60, 67, 0.08);
+}
+
+.rebate-label {
+  font-size: 24rpx;
+  color: rgba(60, 60, 67, 0.6);
+}
+
+.rebate-value {
+  font-size: 32rpx;
+  font-weight: 700;
+  color: #34C759;
+}
+
+.rebate-rate {
+  font-size: 22rpx;
+  color: #34C759;
+}
+
+.rebate-tip {
+  margin-left: auto;
+  font-size: 20rpx;
+  color: rgba(60, 60, 67, 0.36);
 }
 
 /* ===== 商品标题卡 ===== */

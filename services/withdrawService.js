@@ -1,0 +1,195 @@
+/**
+ * 提现服务（v1.20 P2/P3）
+ *
+ * 资金流（对应 adp_rebate_account 与 adp_withdraw）：
+ *   申请   → 校验（最低额/限额/余额/openid）→ balance→frozen 冻结（流水 type=4 负记录）
+ *          → 调微信商家转账 → 受理成功：单据 status=0 处理中（等微信批次终态）
+ *                          → 受理失败：frozen→balance 回滚 + 流水 type=5 + 单据 status=2
+ *   回写   → 查询微信批次（admin「刷新」或后续定时任务）：
+ *            SUCCESS → frozen 核销（流水不新增），单据 status=1
+ *            FAIL/CLOSED → frozen→balance 回滚 + 流水 type=5，单据 status=2
+ *
+ * 幂等：
+ *   - out_batch_no = `WD{uid}{毫秒}`，uk_wx_bill_no 唯一
+ *   - 微信批次单号重复发起返回原批次，不会重复打款
+ */
+
+const config = require('../config/config.js');
+const rebateModel = require('../models/adpRebateModel.js');
+const userAuthModel = require('../models/adpUserAuthModel.js');
+const wxTransfer = require('./wxTransferService.js');
+
+const MAX_PAGE_SIZE = 50;
+
+/** 生成商户批次单号：WD + uid + 毫秒（≤64 字符，微信侧全局唯一） */
+function genBillNo(uid) {
+    return `WD${uid}${Date.now()}`;
+}
+
+/**
+ * 用户申请提现
+ * @param {Object} p
+ * @param {number} p.uid
+ * @param {number} p.amountFen - 提现金额（分）
+ * @returns {Promise<Object>} { withdrawId, status }；受理失败时 status=2（已回滚）
+ */
+async function applyWithdraw({ uid, amountFen }) {
+    if (!uid || !Number.isInteger(Number(amountFen))) {
+        const err = new Error('参数不合法');
+        err.status = 400;
+        throw err;
+    }
+    const amount = Number(amountFen);
+
+    // 1) 打款通道开关
+    if (!wxTransfer.enabled()) {
+        const err = new Error('提现通道暂未开通，请稍后再试');
+        err.status = 503;
+        throw err;
+    }
+
+    // 2) 最低额
+    if (amount < config.rebate.minWithdrawAmount) {
+        const err = new Error(`最低提现额为 ${(config.rebate.minWithdrawAmount / 100).toFixed(2)} 元`);
+        err.status = 400;
+        throw err;
+    }
+
+    // 3) 当日限额（次数/总额，失败回滚单不计）
+    const today = await rebateModel.todayWithdrawStats(uid);
+    if (today.count >= config.rebate.dailyWithdrawCount) {
+        const err = new Error(`今日提现次数已达上限（${config.rebate.dailyWithdrawCount} 次）`);
+        err.status = 429;
+        throw err;
+    }
+    if (today.total + amount > config.rebate.dailyWithdrawAmount) {
+        const err = new Error(`今日提现总额已达上限（${(config.rebate.dailyWithdrawAmount / 100).toFixed(2)} 元）`);
+        err.status = 429;
+        throw err;
+    }
+
+    // 4) 收款 openid（小程序渠道绑定；未绑提示先在小程序登录一次）
+    const openid = await userAuthModel.getOpenidByUser(uid, 'wx_mini');
+    if (!openid) {
+        const err = new Error('请先在值物小程序登录一次完成微信授权，再发起提现');
+        err.status = 400;
+        err.code = 'OPENID_NOT_BOUND';
+        throw err;
+    }
+
+    // 5) 冻结（余额安全检查在 SQL WHERE 内，并发安全）
+    const after = await rebateModel.applyFrozenDelta(uid, -amount, amount);
+    if (!after) {
+        const err = new Error('可提现余额不足');
+        err.status = 400;
+        throw err;
+    }
+
+    // 6) 建单 + 发起转账
+    const wxBillNo = genBillNo(uid);
+    const withdraw = await rebateModel.createWithdraw({ uid, amount, openid, wxBillNo });
+    const outDetailNo = `D${wxBillNo}`;
+
+    try {
+        await wxTransfer.initiateTransfer({
+            outBatchNo: wxBillNo,
+            outDetailNo,
+            openid,
+            amountFen: amount,
+            remark: '值物APP返利提现',
+        });
+        // 受理成功：保持 status=0 处理中，等批次终态回写
+        return { withdrawId: withdraw.id, status: 0, billNo: wxBillNo };
+    } catch (err) {
+        // 受理失败：回滚 + 记账
+        await rebateModel.applyFrozenDelta(uid, amount, -amount);
+        await rebateModel.createFlow({
+            uid,
+            orderSn: null,
+            type: 5,
+            amount,
+            balanceAfter: null,
+            remark: `提现退回（发起失败：${String(err.message).slice(0, 80)}）`,
+        });
+        await rebateModel.updateWithdrawStatus(withdraw.id, { status: 2, failReason: String(err.message).slice(0, 200), finishTime: new Date() });
+        const wrapped = new Error(`提现发起失败：${err.message}`);
+        wrapped.status = 502;
+        throw wrapped;
+    }
+}
+
+/**
+ * 回写单笔提现状态（查询微信批次终态并记账）
+ * @returns {Promise<{changed:boolean, status:number|null, message:string}>}
+ */
+async function refreshWithdraw(withdrawId) {
+    const row = await rebateModel.findWithdrawById(withdrawId);
+    if (!row) {
+        const err = new Error('提现单不存在');
+        err.status = 404;
+        throw err;
+    }
+    if (row.status !== 0) {
+        return { changed: false, status: row.status, message: '单据已终态，无需刷新' };
+    }
+
+    const { batchStatus, detailStatus } = await wxTransfer.queryBatch(row.wx_bill_no);
+
+    if (detailStatus === 'SUCCESS' || batchStatus === 'FINISHED') {
+        // 成功：核销 frozen（balance 不动，冻结时已扣）
+        const after = await rebateModel.applyFrozenDelta(row.uid, 0, -row.amount);
+        await rebateModel.updateWithdrawStatus(row.id, { status: 1, finishTime: new Date() });
+        return { changed: true, status: 1, message: '打款成功', frozenAfter: after && after.frozen };
+    }
+
+    if (detailStatus === 'FAIL' || detailStatus === 'CLOSED' || batchStatus === 'CLOSED') {
+        // 失败：frozen 回滚 + 补流水
+        const after = await rebateModel.applyFrozenDelta(row.uid, row.amount, -row.amount);
+        const reason = (detailStatus || batchStatus) + '（微信打款失败）';
+        await rebateModel.createFlow({
+            uid: row.uid,
+            orderSn: null,
+            type: 5,
+            amount: row.amount,
+            balanceAfter: after && after.balance,
+            remark: '提现退回（微信打款失败，金额已回余额）',
+        });
+        await rebateModel.updateWithdrawStatus(row.id, { status: 2, failReason: reason, finishTime: new Date() });
+        return { changed: true, status: 2, message: reason, balanceAfter: after && after.balance };
+    }
+
+    return { changed: false, status: 0, message: `处理中：batch=${batchStatus} detail=${detailStatus}` };
+}
+
+/**
+ * 用户提现流水分页
+ */
+async function listWithdraws(uid, page = 1, pageSize = 20) {
+    pageSize = Math.min(Math.max(1, pageSize), MAX_PAGE_SIZE);
+    const offset = (page - 1) * pageSize;
+    const [list, total] = await Promise.all([
+        rebateModel.listWithdrawsByUid(uid, offset, pageSize),
+        rebateModel.countWithdrawsByUid(uid),
+    ]);
+    return { list, total, page, pageSize };
+}
+
+/**
+ * 后台提现单分页
+ */
+async function adminListWithdraws(query = {}) {
+    const page = Math.max(1, parseInt(query.page, 10) || 1);
+    const pageSize = Math.min(Math.max(1, parseInt(query.pageSize, 10) || 20), MAX_PAGE_SIZE);
+    const offset = (page - 1) * pageSize;
+    const status = query.status !== undefined && query.status !== '' ? query.status : null;
+    const uid = query.uid ? parseInt(query.uid, 10) || null : null;
+    const { list, total } = await rebateModel.listWithdrawsForAdmin({ status, uid, offset, limit: pageSize });
+    return { list, page, pageSize, total, totalPages: Math.ceil(total / pageSize) };
+}
+
+module.exports = {
+    applyWithdraw,
+    refreshWithdraw,
+    listWithdraws,
+    adminListWithdraws,
+};

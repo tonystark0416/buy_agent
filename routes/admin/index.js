@@ -10,10 +10,12 @@ const authRoutes = require('./authRoutes');
 const orderRoutes = require('./orderRoutes');
 const userRoutes = require('./userRoutes');
 const goodsRoutes = require('./goodsRoutes');
+const rebateRoutes = require('./rebateRoutes');
 
 router.use('/auth', authRoutes);
 router.use('/order', adminAuth, orderRoutes);
 router.use('/user', adminAuth, userRoutes);
 router.use('/goods', adminAuth, goodsRoutes);
+router.use('/rebate', adminAuth, rebateRoutes);  // 返利/提现管理（v1.20）
 
 module.exports = router;
