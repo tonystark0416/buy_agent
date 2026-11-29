@@ -41,8 +41,10 @@ const config = {
         // legacy=旧版商家转账到零钱（/v3/transfer/batches，免确认，仅老权限商户可用）
         transferMode: process.env.WXPAY_TRANSFER_MODE || 'new',
         sceneId: process.env.WXPAY_SCENE_ID || '1000',                  // 转账场景 ID（商户平台「商家转账-产品设置」获取，1000=现金营销）
-        sceneInfoType: process.env.WXPAY_SCENE_INFO_TYPE || '活动名称',   // 场景报备信息类型（按场景字段说明）
-        sceneInfoContent: process.env.WXPAY_SCENE_INFO_CONTENT || '值物APP用户奖励', // 场景报备信息内容
+        sceneInfoType: process.env.WXPAY_SCENE_INFO_TYPE || '活动名称',   // 场景报备信息类型一（现金营销固定「活动名称」）
+        sceneInfoContent: process.env.WXPAY_SCENE_INFO_CONTENT || '值物APP用户奖励', // 报备信息内容一（活动名称）
+        sceneInfoContent2: process.env.WXPAY_SCENE_INFO_CONTENT2 || '返利提现奖励发放', // 报备信息内容二（奖励说明，现金营销必填）
+        recvPerception: process.env.WXPAY_RECV_PERCEPTION || '现金奖励', // 用户收款感知（现金奖励/活动奖励）
         enabled: !!process.env.WXPAY_MCHID,              // 未配置时提现接口返回「打款通道未开通」
     },
     vip_cps_key: {

@@ -144,10 +144,15 @@ async function initiateNew({ outBatchNo, openid, amountFen, remark = '返利提�
         transfer_scene_id: config.wxpay.sceneId,
         transfer_amount: amountFen,
         transfer_remark: remark,
+        // 现金营销场景（1000）要求固定两条报备明细（官方文档 4013774588），缺一条会报
+        // 「未传入完整且对应的转账场景报备信息」；info_type 为固定值不可改
         transfer_scene_report_infos: [
-            { info_type: config.wxpay.sceneInfoType, info_content: config.wxpay.sceneInfoContent },
+            { info_type: '活动名称', info_content: config.wxpay.sceneInfoContent },
+            { info_type: '奖励说明', info_content: config.wxpay.sceneInfoContent2 },
         ],
     };
+    // 收款感知：仅支持「现金奖励」/「活动奖励」，不传默认「活动奖励」
+    if (config.wxpay.recvPerception) body.user_recv_perception = config.wxpay.recvPerception;
     const raw = await request('POST', '/v3/fund-app/mch-transfer/transfer-bills', body);
     return { billNo: raw && raw.transfer_bill_no, state: raw && raw.state, raw };
 }
